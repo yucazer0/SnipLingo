@@ -12,7 +12,7 @@ Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLi
 
 **Copy.** Press the copy hotkey, drag a rectangle over any text (a web page, an image, a video frame, an error dialog) and release. The overlay closes at once and the text is in your clipboard. No window, no notification.
 
-**Translate.** Press the translate hotkey and drag a rectangle over foreign-language text. The Turkish translation appears in a small box next to your selection. `Esc` or a click closes the box, `Ctrl+C` copies the translation.
+**Translate.** Press the translate hotkey and drag a rectangle over foreign-language text. The Turkish translation appears in a box right on top of your selection, covering the original text; the box grows if the translation needs more room. `Esc` or a click closes the box, `Ctrl+C` copies the translation.
 
 `Esc` or right click cancels a selection.
 
@@ -25,7 +25,7 @@ Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLi
 - **Updates itself.** SnipLingo asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists the tray icon gets an orange dot, Windows shows a notification, and a "Güncelle" (update) option appears in the tray menu and the settings window. Clicking the notification only opens the settings window. Choosing "Güncelle" downloads the new `SnipLingo.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated unless you choose "Güncelle". The check is a plain request to `api.github.com`; no text or settings are sent.
 - **Small.** One executable of about 80 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
 - **Tray icon.** Right click it for settings, start with Windows, and exit.
-- The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it.
+- The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it. `kutu=altinda` in the same file puts the translation box below the selection instead of on top of it.
 
 ## Reading other languages
 
@@ -82,7 +82,7 @@ Ekranda bir alan seç; içindeki yazıyı ya kopyala ya da Türkçesini gör. Te
 2. İki kutu var: **Yazıyı kopyala** ve **Türkçeye çevir**. Kutuya tıkla, sonra kullanmak istediğin tuşa bas (klavye tuşu, tuş kombinasyonu ya da fare tuşu).
 3. **Uygula**, sonra **Başlat**. Pencere kapanır, araç saatin yanındaki simge alanında bekler.
 4. Kopyalama kısayoluna basıp alanı seçersen yazı panoya kopyalanır; `Ctrl+V` ile yapıştır.
-5. Çeviri kısayoluna basıp alanı seçersen Türkçesi seçimin yanında küçük bir kutuda çıkar. `Esc` ya da tıklama kutuyu kapatır, `Ctrl+C` çeviriyi kopyalar.
+5. Çeviri kısayoluna basıp alanı seçersen Türkçesi seçtiğin alanın tam üstünde, yabancı yazıyı örten bir kutuda çıkar; çeviri sığmazsa kutu büyür. `Esc` ya da tıklama kutuyu kapatır, `Ctrl+C` çeviriyi kopyalar.
 
 Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seçenekleri çıkar. Araç çalışırken exe'yi yeniden açarsan ayar penceresi gelir.
 

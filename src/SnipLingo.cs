@@ -1,7 +1,7 @@
 // SnipLingo
 // İki kısayol, tek program:
 //   Kopyala: kısayola bas -> ekranda bir alan seç -> o alandaki yazı sessizce panoya kopyalanır (internet gerekmez).
-//   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye çevrilip seçimin yanında küçük bir kutuda gösterilir
+//   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye çevrilip seçilen alanın tam üstünde bir kutuda gösterilir
 //            (okunan yazı çeviri için Google'ın çeviri hizmetine gönderilir; internet gerekir).
 // Yazıyı Windows'un kendi OCR motoru okur. Hiçbir şey kurulmaz.
 //
@@ -505,6 +505,9 @@ namespace SnipLingo
         public string Dil = "otomatik";          // kopyalarken yazıyı okuyan motor
         public string CeviriDil = "en";          // çevrilecek yazıyı okuyan motor (kurulu bir okuma dili)
         public string Hedef = "tr";              // çevirinin yapılacağı dil
+        public string Kutu = "ustunde";          // çeviri kutusunun yeri: ustunde (seçimi örter) ya da altinda
+
+        public bool KutuUstunde { get { return Kutu != "altinda"; } }
 
         public static string DosyaYolu
         {
@@ -536,6 +539,7 @@ namespace SnipLingo
                         else if (ad == "dil") a.Dil = deger;
                         else if (ad == "ceviridil") a.CeviriDil = deger;
                         else if (ad == "hedef") a.Hedef = Cevirmen.DilKodu(deger);
+                        else if (ad == "kutu") a.Kutu = deger.ToLowerInvariant() == "altinda" ? "altinda" : "ustunde";
                     }
                 }
             }
@@ -561,7 +565,10 @@ namespace SnipLingo
                     "ceviridil=" + CeviriDil + "\r\n" +
                     ";\r\n" +
                     "; hedef: cevirinin yapilacagi dil.  tr = Turkce   en = Ingilizce   de = Almanca ...\r\n" +
-                    "hedef=" + Hedef + "\r\n",
+                    "hedef=" + Hedef + "\r\n" +
+                    ";\r\n" +
+                    "; kutu: ceviri kutusunun yeri.  ustunde = sectigin alanin tam ustune oturur   altinda = alanin altinda cikar\r\n" +
+                    "kutu=" + Kutu + "\r\n",
                     new UTF8Encoding(false));
                 return true;
             }
@@ -1387,7 +1394,7 @@ namespace SnipLingo
         {
             try
             {
-                SonucKutusu k = new SonucKutusu(yazi, yer, hata, bekliyor, altYazi);
+                SonucKutusu k = new SonucKutusu(yazi, yer, hata, bekliyor, altYazi, ayarlar.KutuUstunde);
                 k.FormClosed += KutuKapandi;
                 kutu = k;
                 k.Goster();
@@ -2871,7 +2878,7 @@ namespace SnipLingo
     // çalışan dosyanın yerine koyar. Yeni sürüm yayınlamak için: SURUM'u artır, release.ps1'i çalıştır.
     internal static class Guncelleme
     {
-        public const string SURUM = "1.0.1";
+        public const string SURUM = "1.0.2";
         private const string SON_SURUM = "https://api.github.com/repos/yucazer0/SnipLingo/releases/latest";
         private const string DOSYA = "SnipLingo.exe";            // sürümdeki dosyanın adı
         private const int SURE = 15000;                          // ms: sürüm sorgusu en çok bu kadar sürer
@@ -3214,7 +3221,8 @@ namespace SnipLingo
 
     // ------------------------------------------------------------------ Çevirinin gösterildiği kutu
 
-    // Seçilen alanın hemen altında (sığmazsa üstünde) açılır. Esc, kutuya tıklama ya da başka bir yere
+    // ayarlar.ini'de kutu=ustunde ise seçilen alanın tam üstüne oturup onu örter (yazı sığmazsa büyür);
+    // kutu=altinda ise alanın hemen altında (sığmazsa üstünde) açılır. Esc, kutuya tıklama ya da başka bir yere
     // tıklama kapatır; Ctrl+C çeviriyi panoya kopyalar; uzun yazıda fare tekerleği kaydırır.
     internal sealed class SonucKutusu : Form
     {
@@ -3246,7 +3254,7 @@ namespace SnipLingo
         private int kaydirma;
         private bool kapandi;
 
-        public SonucKutusu(string yazi, Rectangle secim, bool hataMi, bool bekliyor, string alt)
+        public SonucKutusu(string yazi, Rectangle secim, bool hataMi, bool bekliyor, string alt, bool ustunde)
         {
             metin = (yazi ?? "").Replace("\r\n", "\n");
             hata = hataMi;
@@ -3265,30 +3273,60 @@ namespace SnipLingo
             int altBosluk = ipucuVar ? (int)Math.Round(10 * olcek) : dolgu;
             ipucu = "Esc: kapat   ·   Ctrl+C: kopyala";
 
-            // Genişlik: yazı kısaysa kutu da dar olur; uzunsa okunaklı bir satır boyunda alt satıra sarılır.
-            int enCok = Math.Min(Math.Max(secim.Width, (int)(460 * olcek)), (int)(760 * olcek));
-            enCok = Math.Max(60, Math.Min(enCok, alan.Width - 2 * kenar) - 2 * dolgu);
-            int enAz = Math.Min(enCok, (int)((ipucuVar ? 250 : 110) * olcek));
-            Size dogal = TextRenderer.MeasureText(metin, yaziTipi, new Size(int.MaxValue, int.MaxValue), TEK_SATIR);
-            icerikGenislik = Math.Max(enAz, Math.Min(enCok, dogal.Width + 1));
-            icerikYukseklik = Math.Max(yaziTipi.Height,
-                TextRenderer.MeasureText(metin, yaziTipi, new Size(icerikGenislik, int.MaxValue), BICIM).Height);
-
-            // Yükseklik: ekrana sığmayacak kadar uzunsa kutu ekran boyunda kalır, yazı tekerlekle kaydırılır.
-            int enYuksek = alan.Height - 2 * kenar - dolgu - altSerit - altBosluk;
-            gorunen = Math.Max(yaziTipi.Height, Math.Min(icerikYukseklik, enYuksek));
-            if (icerikYukseklik > gorunen) ipucu += "   ·   Tekerlek: kaydır";
-
-            int genislik = icerikGenislik + 2 * dolgu;
-            int yukseklik = dolgu + gorunen + altSerit + altBosluk;
-
-            int x = Math.Max(alan.Left + kenar, Math.Min(secim.Left, alan.Right - kenar - genislik));
-            int y = secim.Bottom + kenar;                       // önce seçimin altı
-            if (y + yukseklik > alan.Bottom - kenar)
+            int genislik, yukseklik, x, y;
+            if (ustunde)
             {
-                int ust = secim.Top - kenar - yukseklik;        // sığmıyorsa seçimin üstü
-                if (ust >= alan.Top + kenar) y = ust;
-                else y = Math.Max(alan.Top + kenar, alan.Bottom - kenar - yukseklik); // o da olmuyorsa ekrana sığdır
+                // Kutu seçilen alanın tam üstüne oturur ve onu örter. Yazı alana sığmazsa kutu aşağı doğru,
+                // alan ipucu satırına dar gelirse sağa doğru büyür; ekrandan taşacaksa içeri kaydırılır.
+                int enGenis = Math.Max(60, alan.Width - 2 * dolgu);
+                int enAz = Math.Min(enGenis, (int)((ipucuVar ? 250 : 110) * olcek));
+                int enYuksek = alan.Height - dolgu - altSerit - altBosluk;
+                icerikGenislik = Math.Max(enAz, Math.Min(enGenis, secim.Width - 2 * dolgu));
+                int boy = TextRenderer.MeasureText(metin, yaziTipi, new Size(icerikGenislik, int.MaxValue), BICIM).Height;
+                int rahat = Math.Min(enGenis, (int)(760 * olcek));
+                if (boy > enYuksek && icerikGenislik < rahat)
+                {
+                    // Dar alana çok uzun yazı: ekran boyunu aşmasın diye kutu genişletilir.
+                    icerikGenislik = rahat;
+                    boy = TextRenderer.MeasureText(metin, yaziTipi, new Size(icerikGenislik, int.MaxValue), BICIM).Height;
+                }
+                icerikYukseklik = Math.Max(yaziTipi.Height, boy);
+                int secimIci = secim.Height - dolgu - altSerit - altBosluk; // seçimin içine sığan yazı yüksekliği
+                gorunen = Math.Max(yaziTipi.Height, Math.Min(Math.Max(icerikYukseklik, secimIci), enYuksek));
+                if (icerikYukseklik > gorunen) ipucu += "   ·   Tekerlek: kaydır";
+
+                genislik = icerikGenislik + 2 * dolgu;
+                yukseklik = dolgu + gorunen + altSerit + altBosluk;
+                x = Math.Max(alan.Left, Math.Min(secim.Left, alan.Right - genislik));
+                y = Math.Max(alan.Top, Math.Min(secim.Top, alan.Bottom - yukseklik));
+            }
+            else
+            {
+                // Genişlik: yazı kısaysa kutu da dar olur; uzunsa okunaklı bir satır boyunda alt satıra sarılır.
+                int enCok = Math.Min(Math.Max(secim.Width, (int)(460 * olcek)), (int)(760 * olcek));
+                enCok = Math.Max(60, Math.Min(enCok, alan.Width - 2 * kenar) - 2 * dolgu);
+                int enAz = Math.Min(enCok, (int)((ipucuVar ? 250 : 110) * olcek));
+                Size dogal = TextRenderer.MeasureText(metin, yaziTipi, new Size(int.MaxValue, int.MaxValue), TEK_SATIR);
+                icerikGenislik = Math.Max(enAz, Math.Min(enCok, dogal.Width + 1));
+                icerikYukseklik = Math.Max(yaziTipi.Height,
+                    TextRenderer.MeasureText(metin, yaziTipi, new Size(icerikGenislik, int.MaxValue), BICIM).Height);
+
+                // Yükseklik: ekrana sığmayacak kadar uzunsa kutu ekran boyunda kalır, yazı tekerlekle kaydırılır.
+                int enYuksek = alan.Height - 2 * kenar - dolgu - altSerit - altBosluk;
+                gorunen = Math.Max(yaziTipi.Height, Math.Min(icerikYukseklik, enYuksek));
+                if (icerikYukseklik > gorunen) ipucu += "   ·   Tekerlek: kaydır";
+
+                genislik = icerikGenislik + 2 * dolgu;
+                yukseklik = dolgu + gorunen + altSerit + altBosluk;
+
+                x = Math.Max(alan.Left + kenar, Math.Min(secim.Left, alan.Right - kenar - genislik));
+                y = secim.Bottom + kenar;                       // önce seçimin altı
+                if (y + yukseklik > alan.Bottom - kenar)
+                {
+                    int ust = secim.Top - kenar - yukseklik;        // sığmıyorsa seçimin üstü
+                    if (ust >= alan.Top + kenar) y = ust;
+                    else y = Math.Max(alan.Top + kenar, alan.Bottom - kenar - yukseklik); // o da olmuyorsa ekrana sığdır
+                }
             }
 
             AutoScaleMode = AutoScaleMode.None;
