@@ -707,6 +707,8 @@ namespace SnipLingo
         private const int DENETIM_ARASI = 6 * 60 * 60 * 1000; // ms: sonraki denetimler (6 saat)
         private System.Windows.Forms.Timer denetimSaati;
         private MenuItem guncelleOgesi;
+        private Icon ikonYeni;                       // noktalı simge (yeni sürüm varken gösterilir)
+        private bool balonAyar;                      // ekrandaki bildirime tıklanınca ayar penceresi açılsın mı
         private Guncelleme.Bilgi yeniSurum;          // yayınlanmış daha yeni sürüm (yoksa null)
         private bool denetleniyor;
         private bool elleDenetim;                    // süren denetimi kullanıcı mı başlattı
@@ -714,7 +716,6 @@ namespace SnipLingo
         private bool guncelBulundu;                  // son denetimde "güncel" çıktı
         private DateTime sonDenetim = DateTime.MinValue;
         private string bildirilen;                   // bildirimi gösterilmiş sürüm (aynısı yeniden bildirilmez)
-        private bool balonGuncelle;                  // ekrandaki bildirime tıklanınca güncelleme başlasın mı
 
         public AnaPencere(Ayarlar a, bool sessiz, bool guncellendi)
         {
@@ -725,7 +726,7 @@ namespace SnipLingo
             StartPosition = FormStartPosition.Manual;
             Location = new Point(-32000, -32000);
             IntPtr h = Handle; // pencere tutamacını oluştur (bu pencere hiç gösterilmez)
-            ikon = IkonUret();
+            ikon = IkonUret(false);
 
             if (sessiz)
             {
@@ -779,6 +780,16 @@ namespace SnipLingo
             if (ayarPenceresi != null) ayarPenceresi.SurumuYaz();
         }
 
+        // Yeni sürüm varken simgeye nokta koyar ve üstüne gelince çıkan yazıyı değiştirir.
+        // (Windows bildirimleri kapalı ya da "Rahatsız etmeyin" açık olsa da görünen kalıcı işaret.)
+        private void TepsiyiYenile()
+        {
+            if (tepsi == null) return;
+            if (yeniSurum != null && ikonYeni == null) ikonYeni = IkonUret(true);
+            tepsi.Icon = yeniSurum != null ? ikonYeni : ikon;
+            tepsi.Text = TepsiYazisi();
+        }
+
         private void GuncellemeDenetle(bool elle)
         {
             if (kapaniyor || guncelleniyor) return;
@@ -815,6 +826,7 @@ namespace SnipLingo
                 sonDenetim = DateTime.UtcNow;
                 yeniSurum = b;
                 guncelBulundu = b == null;
+                TepsiyiYenile();
             }
             SurumuYenile();
 
@@ -829,15 +841,18 @@ namespace SnipLingo
             else if (b != null && !elle && ayarPenceresi == null && tepsi != null && bildirilen != b.Yazi)
             {
                 bildirilen = b.Yazi;
-                Bildir("Yeni sürüm hazır: " + b.Yazi + ". Güncellemek için bu bildirime tıkla.", true);
+                Bildir("Yeni sürüm hazır: " + b.Yazi + ". Güncellemek için bu bildirime tıkla ya da simgeye sağ tıklayıp Güncelle'yi seç.", true);
             }
             if (!mesgul && kutu == null) Bellek.Bosalt();
         }
 
-        private void Bildir(string yazi, bool tiklaGuncelle)
+        // Bildirim ekrandayken Windows simgeye yapılan ilk tıklamayı da "bildirime tıklandı" diye iletiyor (menü
+        // açılmıyor). Bu yüzden bildirime tıklama güncellemeyi başlatmaz (yanlışlıkla güncelleme olmasın);
+        // yalnızca ayar penceresini açar, orada "Güncelle" bağlantısı görünür.
+        private void Bildir(string yazi, bool tiklaAyar)
         {
             if (tepsi == null) return;
-            balonGuncelle = tiklaGuncelle;
+            balonAyar = tiklaAyar;
             tepsi.ShowBalloonTip(10000, "SnipLingo", yazi, ToolTipIcon.Info);
         }
 
@@ -969,7 +984,9 @@ namespace SnipLingo
 
         private string TepsiYazisi()
         {
-            string s = "SnipLingo (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
+            string s = yeniSurum != null
+                ? "SnipLingo: yeni sürüm " + yeniSurum.Yazi + " hazır (sağ tık: Güncelle)"
+                : "SnipLingo (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
             return s.Length > 63 ? s.Substring(0, 63) : s; // Windows sınırı
         }
 
@@ -1126,9 +1143,10 @@ namespace SnipLingo
             tepsi.Icon = ikon;
             tepsi.Text = TepsiYazisi();
             tepsi.ContextMenu = menu;
-            tepsi.BalloonTipClicked += delegate { if (balonGuncelle) { balonGuncelle = false; Guncelle(); } };
+            tepsi.BalloonTipClicked += delegate { if (balonAyar) { balonAyar = false; AyarlariGoster(null); } };
             tepsi.DoubleClick += delegate { AyarlariGoster(null); };
             tepsi.Visible = true;
+            TepsiyiYenile();
         }
 
         private static bool AcilistaVar()
@@ -1178,6 +1196,7 @@ namespace SnipLingo
                 if (ikon != null) ikon.Dispose();
                 if (bekleme != null) bekleme.Dispose();
                 if (denetimSaati != null) denetimSaati.Dispose();
+                if (ikonYeni != null) ikonYeni.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -1396,7 +1415,8 @@ namespace SnipLingo
             try { k.Close(); } catch { }
         }
 
-        private static Icon IkonUret()
+        // nokta = true: sağ alt köşeye turuncu bir nokta koyar (yeni sürüm var işareti).
+        private static Icon IkonUret(bool nokta)
         {
             using (Bitmap b = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
             {
@@ -1422,6 +1442,11 @@ namespace SnipLingo
                         sf.Alignment = StringAlignment.Center;
                         sf.LineAlignment = StringAlignment.Center;
                         g.DrawString("S", yazi, Brushes.White, new RectangleF(0, 1, 32, 32), sf);
+                    }
+                    if (nokta)
+                    {
+                        g.FillEllipse(Brushes.White, 15, 15, 17, 17);
+                        using (SolidBrush f = new SolidBrush(Color.FromArgb(255, 140, 0))) g.FillEllipse(f, 17, 17, 13, 13);
                     }
                 }
                 IntPtr h = b.GetHicon();
@@ -2846,7 +2871,7 @@ namespace SnipLingo
     // çalışan dosyanın yerine koyar. Yeni sürüm yayınlamak için: SURUM'u artır, release.ps1'i çalıştır.
     internal static class Guncelleme
     {
-        public const string SURUM = "1.0.0";
+        public const string SURUM = "1.0.1";
         private const string SON_SURUM = "https://api.github.com/repos/yucazer0/SnipLingo/releases/latest";
         private const string DOSYA = "SnipLingo.exe";            // sürümdeki dosyanın adı
         private const int SURE = 15000;                          // ms: sürüm sorgusu en çok bu kadar sürer

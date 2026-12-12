@@ -22,7 +22,7 @@ Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLi
 - **Translating needs internet.** The text you select is sent to Google's translation endpoint (the unofficial one that needs no key). Do not select passwords or private text. Google may limit or close this endpoint at any time.
 - **Fast.** About 0.1 to 0.25 seconds from releasing the mouse to the result (measured on the author's PC). The first translation after starting the program can take around a second.
 - **Any hotkey.** Click a hotkey box, then press what you want: a key combination, a single key, or a mouse button (middle and side buttons alone; left and right click together with Ctrl, Alt or Shift).
-- **Updates itself.** SnipLingo asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists you get a notification and a "Güncelle" (update) option in the tray menu and the settings window. One click downloads the new `SnipLingo.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated without that click. The check is a plain request to `api.github.com`; no text or settings are sent.
+- **Updates itself.** SnipLingo asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists the tray icon gets an orange dot, Windows shows a notification, and a "Güncelle" (update) option appears in the tray menu and the settings window. Clicking the notification only opens the settings window. Choosing "Güncelle" downloads the new `SnipLingo.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated unless you choose "Güncelle". The check is a plain request to `api.github.com`; no text or settings are sent.
 - **Small.** One executable of about 80 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
 - **Tray icon.** Right click it for settings, start with Windows, and exit.
 - The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it.
@@ -90,7 +90,7 @@ Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seç
 
 - Programı [son sürüm sayfasından](https://github.com/yucazer0/SnipLingo/releases/latest) indir: `SnipLingo.exe`. Kurulum yok, dosyayı açman yeter.
 - Dosya imzalı olmadığı için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi**, sonra **Yine de çalıştır**.
-- Yeni sürüm çıkınca program bunu kendisi görür: bir bildirim çıkar, simgenin sağ tık menüsünde ve ayar penceresinin sol altında **Güncelle** seçeneği belirir. Tıklayınca yeni sürümü indirir, doğrular, kendini yeniler ve yeniden başlar. Sen tıklamadan hiçbir şey değişmez.
+- Yeni sürüm çıkınca program bunu kendisi görür: simgenin köşesinde turuncu bir nokta belirir, bir bildirim çıkar, simgenin sağ tık menüsünde ve ayar penceresinin sol altında **Güncelle** seçeneği görünür. Bildirime tıklamak yalnızca ayar penceresini açar. **Güncelle**'yi seçince yeni sürümü indirir, doğrular, kendini yeniler ve yeniden başlar. Sen **Güncelle**'yi seçmeden hiçbir şey değişmez.
 - Ayar penceresinin sol altındaki **Sürüm** yazısına tıklarsan o an yeni sürüm var mı diye bakar.
 
 ### Bilmen gerekenler
