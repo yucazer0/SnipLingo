@@ -7,6 +7,9 @@
 //
 // Akış: exe açılır -> tuş seçme penceresi -> Uygula -> Başlat -> pencere kapanır, araç simge alanında bekler.
 // Simgeye sağ tık -> Kapat.
+//
+// Güncelleme: açılışta ve 6 saatte bir GitHub'daki son sürüme bakılır; daha yenisi varsa "Güncelle" seçeneği
+// çıkar. Tıklanınca yeni exe indirilir, doğrulanır, eskisinin yerine konur ve program yeniden başlar.
 
 using System;
 using System.Collections.Generic;
@@ -26,6 +29,11 @@ using WSoftwareBitmap = Windows.Graphics.Imaging.SoftwareBitmap;
 using WPixelFormat = Windows.Graphics.Imaging.BitmapPixelFormat;
 using WAlphaMode = Windows.Graphics.Imaging.BitmapAlphaMode;
 
+[assembly: System.Reflection.AssemblyTitle("SnipLingo")]
+[assembly: System.Reflection.AssemblyProduct("SnipLingo")]
+[assembly: System.Reflection.AssemblyVersion(SnipLingo.Guncelleme.SURUM + ".0")]
+[assembly: System.Reflection.AssemblyFileVersion(SnipLingo.Guncelleme.SURUM + ".0")]
+
 namespace SnipLingo
 {
     internal static class Program
@@ -43,14 +51,26 @@ namespace SnipLingo
             }
 
             // --sessiz: pencere göstermeden doğrudan simge alanında başla (Windows açılışı için).
+            // --guncellendi: program kendini az önce güncelledi; eski kopya kapanana kadar beklenir.
             bool sessiz = false;
+            bool guncellendi = false;
             foreach (string a in args)
             {
                 if (string.Equals(a, "--sessiz", StringComparison.OrdinalIgnoreCase)) sessiz = true;
+                if (string.Equals(a, "--guncellendi", StringComparison.OrdinalIgnoreCase)) guncellendi = true;
             }
 
-            bool ilk;
-            using (Mutex tekOrnek = new Mutex(true, "SnipLingo_TekOrnek_7C1E", out ilk))
+            bool ilk = false;
+            Mutex tekOrnek = null;
+            for (int n = 0; n < (guncellendi ? 100 : 1) && !ilk; n++)
+            {
+                if (n > 0) Thread.Sleep(100); // güncellemeden sonra: eski kopyanın kapanması en çok 10 sn beklenir
+                tekOrnek = new Mutex(true, "SnipLingo_TekOrnek_7C1E", out ilk);
+                if (!ilk) { tekOrnek.Dispose(); tekOrnek = null; }
+            }
+            if (ilk) Guncelleme.Temizle(); // önceki güncellemeden kalan eski dosya varsa sil
+
+            using (tekOrnek)
             {
                 if (!ilk)
                 {
@@ -71,7 +91,7 @@ namespace SnipLingo
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Gunluk.Yaz(e.Exception); };
 
-                using (AnaPencere ana = new AnaPencere(Ayarlar.Yukle(), sessiz))
+                using (AnaPencere ana = new AnaPencere(Ayarlar.Yukle(), sessiz, guncellendi))
                 {
                     Application.Run();
                 }
@@ -682,7 +702,21 @@ namespace SnipLingo
         private Rectangle bekleyenYer;
         private int sira;                            // her seçimde artar; eski sonuçlar gösterilmez
 
-        public AnaPencere(Ayarlar a, bool sessiz)
+        // güncelleme
+        private const int ILK_DENETIM = 3000;                 // ms: açılıştan sonra ilk denetim
+        private const int DENETIM_ARASI = 6 * 60 * 60 * 1000; // ms: sonraki denetimler (6 saat)
+        private System.Windows.Forms.Timer denetimSaati;
+        private MenuItem guncelleOgesi;
+        private Guncelleme.Bilgi yeniSurum;          // yayınlanmış daha yeni sürüm (yoksa null)
+        private bool denetleniyor;
+        private bool elleDenetim;                    // süren denetimi kullanıcı mı başlattı
+        private bool guncelleniyor;
+        private bool guncelBulundu;                  // son denetimde "güncel" çıktı
+        private DateTime sonDenetim = DateTime.MinValue;
+        private string bildirilen;                   // bildirimi gösterilmiş sürüm (aynısı yeniden bildirilmez)
+        private bool balonGuncelle;                  // ekrandaki bildirime tıklanınca güncelleme başlasın mı
+
+        public AnaPencere(Ayarlar a, bool sessiz, bool guncellendi)
         {
             ayarlar = a;
             Text = GIZLI_BASLIK;
@@ -703,6 +737,161 @@ namespace SnipLingo
             {
                 AyarlariGoster(null);
             }
+
+            if (guncellendi)
+            {
+                string yazi = "SnipLingo güncellendi. Yeni sürüm: " + Guncelleme.SURUM;
+                if (ayarPenceresi != null) ayarPenceresi.BilgiYaz(yazi);
+                else if (tepsi != null) Bildir(yazi, false);
+            }
+
+            denetimSaati = new System.Windows.Forms.Timer();
+            denetimSaati.Interval = ILK_DENETIM;
+            denetimSaati.Tick += delegate
+            {
+                denetimSaati.Interval = DENETIM_ARASI;
+                Guncelleme.Temizle();
+                GuncellemeDenetle(false);
+            };
+            denetimSaati.Start();
+        }
+
+        // ---- güncelleme
+
+        // Ayar penceresinin sol altındaki satır.
+        public string SurumSatiri()
+        {
+            if (guncelleniyor) return "Güncelleniyor...";
+            if (denetleniyor && elleDenetim) return "Denetleniyor...";
+            if (yeniSurum != null) return "Yeni sürüm " + yeniSurum.Yazi + ": Güncelle";
+            return guncelBulundu ? "Sürüm " + Guncelleme.SURUM + " (güncel)" : "Sürüm " + Guncelleme.SURUM;
+        }
+
+        // Satıra tıklandı: yeni sürüm varsa güncelle, yoksa şimdi denetle.
+        public void SurumTiklandi()
+        {
+            if (yeniSurum != null) Guncelle();
+            else GuncellemeDenetle(true);
+        }
+
+        private void SurumuYenile()
+        {
+            if (ayarPenceresi != null) ayarPenceresi.SurumuYaz();
+        }
+
+        private void GuncellemeDenetle(bool elle)
+        {
+            if (kapaniyor || guncelleniyor) return;
+            if (denetleniyor)
+            {
+                if (elle) { elleDenetim = true; SurumuYenile(); }
+                return;
+            }
+            denetleniyor = true;
+            elleDenetim = elle;
+            SurumuYenile();
+            Thread t = new Thread(delegate()
+            {
+                Guncelleme.Bilgi b = null;
+                Exception hata = null;
+                try { b = Guncelleme.Denetle(); }
+                catch (Exception ex) { hata = ex; }
+                try { BeginInvoke(new MethodInvoker(delegate { DenetimBitti(b, hata); })); }
+                catch { } // program bu arada kapandı
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void DenetimBitti(Guncelleme.Bilgi b, Exception hata)
+        {
+            bool elle = elleDenetim;
+            denetleniyor = false;
+            elleDenetim = false;
+            if (kapaniyor) return;
+
+            if (hata == null)
+            {
+                sonDenetim = DateTime.UtcNow;
+                yeniSurum = b;
+                guncelBulundu = b == null;
+            }
+            SurumuYenile();
+
+            if (hata != null)
+            {
+                // Kendiliğinden yapılan denetimde sessiz kal (internet olmayabilir); kullanıcı istediyse söyle.
+                if (elle && ayarPenceresi != null)
+                {
+                    ayarPenceresi.HataYaz("Güncelleme denetlenemedi. İnternet bağlantını denetleyip yeniden dene.");
+                }
+            }
+            else if (b != null && !elle && ayarPenceresi == null && tepsi != null && bildirilen != b.Yazi)
+            {
+                bildirilen = b.Yazi;
+                Bildir("Yeni sürüm hazır: " + b.Yazi + ". Güncellemek için bu bildirime tıkla.", true);
+            }
+            if (!mesgul && kutu == null) Bellek.Bosalt();
+        }
+
+        private void Bildir(string yazi, bool tiklaGuncelle)
+        {
+            if (tepsi == null) return;
+            balonGuncelle = tiklaGuncelle;
+            tepsi.ShowBalloonTip(10000, "SnipLingo", yazi, ToolTipIcon.Info);
+        }
+
+        private void Guncelle()
+        {
+            if (guncelleniyor || kapaniyor || yeniSurum == null) return;
+            guncelleniyor = true;
+            SurumuYenile();
+            Guncelleme.Bilgi b = yeniSurum;
+            Thread t = new Thread(delegate()
+            {
+                string yol = null;
+                Exception hata = null;
+                try { yol = Guncelleme.Indir(b); }
+                catch (Exception ex) { hata = ex; }
+                try { BeginInvoke(new MethodInvoker(delegate { IndirmeBitti(yol, hata); })); }
+                catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void IndirmeBitti(string yol, Exception hata)
+        {
+            if (kapaniyor) return;
+            if (hata == null)
+            {
+                try
+                {
+                    Guncelleme.Degistir(yol);
+                    try
+                    {
+                        // Araç çalışır durumdaysa yenisi de sessizce simge alanında başlasın; değilse ayar penceresiyle.
+                        System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo(
+                            Application.ExecutablePath, basladi ? "--sessiz --guncellendi" : "--guncellendi");
+                        psi.UseShellExecute = false;
+                        psi.WorkingDirectory = Path.GetDirectoryName(Application.ExecutablePath);
+                        using (System.Diagnostics.Process.Start(psi)) { }
+                    }
+                    catch
+                    {
+                        Guncelleme.GeriAl();
+                        throw;
+                    }
+                    Kapat(); // yeni kopya bu kopyanın kapanmasını bekliyor
+                    return;
+                }
+                catch (Exception ex) { hata = ex; }
+            }
+
+            guncelleniyor = false;
+            SurumuYenile();
+            Gunluk.Yaz(hata);
+            MessageBox.Show(Guncelleme.HataYazisi(hata), "SnipLingo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         protected override void SetVisibleCore(bool value)
@@ -883,6 +1072,12 @@ namespace SnipLingo
             ayarPenceresi.Show();
             ayarPenceresi.Activate();
             Native.SetForegroundWindow(ayarPenceresi.Handle);
+
+            // Pencere açılmışken sürüm bilgisi bayatsa tazele (ilk denetimi açılıştaki saat yapar).
+            if (denetimSaati != null && yeniSurum == null && (DateTime.UtcNow - sonDenetim).TotalMinutes > 30)
+            {
+                GuncellemeDenetle(false);
+            }
         }
 
         private void AyarKapandi(object sender, FormClosedEventArgs e)
@@ -909,6 +1104,9 @@ namespace SnipLingo
         private void TepsiKur()
         {
             ContextMenu menu = new ContextMenu();
+            guncelleOgesi = new MenuItem("Güncelle", delegate { Guncelle(); });
+            guncelleOgesi.Visible = false; // yalnızca yeni sürüm varken görünür
+            menu.MenuItems.Add(guncelleOgesi);
             MenuItem ayar = new MenuItem("Ayarlar", delegate { AyarlariGoster(null); });
             ayar.DefaultItem = true;
             menu.MenuItems.Add(ayar);
@@ -916,12 +1114,19 @@ namespace SnipLingo
             menu.MenuItems.Add(acilisOgesi);
             menu.MenuItems.Add("-");
             menu.MenuItems.Add(new MenuItem("Kapat", delegate { Kapat(); }));
-            menu.Popup += delegate { acilisOgesi.Checked = AcilistaVar(); };
+            menu.Popup += delegate
+            {
+                acilisOgesi.Checked = AcilistaVar();
+                guncelleOgesi.Visible = yeniSurum != null;
+                guncelleOgesi.Enabled = !guncelleniyor;
+                if (yeniSurum != null) guncelleOgesi.Text = guncelleniyor ? "Güncelleniyor..." : "Güncelle (yeni sürüm " + yeniSurum.Yazi + ")";
+            };
 
             tepsi = new NotifyIcon();
             tepsi.Icon = ikon;
             tepsi.Text = TepsiYazisi();
             tepsi.ContextMenu = menu;
+            tepsi.BalloonTipClicked += delegate { if (balonGuncelle) { balonGuncelle = false; Guncelle(); } };
             tepsi.DoubleClick += delegate { AyarlariGoster(null); };
             tepsi.Visible = true;
         }
@@ -956,6 +1161,7 @@ namespace SnipLingo
             if (kapaniyor) return;
             kapaniyor = true;
             if (bekleme != null) bekleme.Stop();
+            if (denetimSaati != null) denetimSaati.Stop();
             KutuyuKapat();
             Devredisi();
             if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; }
@@ -971,6 +1177,7 @@ namespace SnipLingo
                 if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; }
                 if (ikon != null) ikon.Dispose();
                 if (bekleme != null) bekleme.Dispose();
+                if (denetimSaati != null) denetimSaati.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -1364,6 +1571,7 @@ namespace SnipLingo
         private readonly Label durum;
         private readonly Button uygulaDugmesi;
         private readonly Button baslatDugmesi;
+        private readonly LinkLabel surumBagi;
 
         private readonly string[] uygulanan = new string[2]; // kayıtlı kısayollar (ayarlar.ini biçiminde); geçersizse null
         private readonly string[] secilen = new string[2];   // kutularda görünen geçerli seçimler; yoksa null
@@ -1446,6 +1654,14 @@ namespace SnipLingo
             durum.Size = new Size(380, 58);
             ogeler.Add(durum);
 
+            surumBagi = new LinkLabel();
+            surumBagi.Location = new Point(20, 302);
+            surumBagi.Size = new Size(190, 30);
+            surumBagi.TextAlign = ContentAlignment.MiddleLeft;
+            surumBagi.TabIndex = 6;
+            surumBagi.LinkClicked += delegate { ana.SurumTiklandi(); };
+            ogeler.Add(surumBagi);
+
             uygulaDugmesi = new Button();
             uygulaDugmesi.Text = "Uygula";
             uygulaDugmesi.Location = new Point(216, 302);
@@ -1497,7 +1713,25 @@ namespace SnipLingo
             else OlaganDurum();
             uygulaDugmesi.Enabled = false;
             ActiveControl = baslatDugmesi;
+            SurumuYaz();
         }
+
+        // ---- sürüm / güncelleme satırı (sol alt)
+
+        public void SurumuYaz()
+        {
+            string yazi = ana.SurumSatiri();
+            surumBagi.Text = yazi;
+            // "…" ile biten yazılar bir işin sürdüğünü gösterir; o sırada tıklanamaz.
+            bool suruyor = yazi.EndsWith("...", StringComparison.Ordinal);
+            surumBagi.LinkArea = suruyor ? new LinkArea(0, 0) : new LinkArea(0, yazi.Length);
+            int i = yazi.IndexOf(": Güncelle", StringComparison.Ordinal);
+            if (i >= 0) surumBagi.LinkArea = new LinkArea(i + 2, yazi.Length - i - 2); // yalnızca "Güncelle" tıklanır
+        }
+
+        public void BilgiYaz(string yazi) { DurumYaz(yazi, YESIL); }
+
+        public void HataYaz(string yazi) { DurumYaz(yazi, KIRMIZI); }
 
         protected override void WndProc(ref Message m)
         {
@@ -2606,8 +2840,251 @@ namespace SnipLingo
         }
     }
 
-    // Çeviri yanıtını çözmek için küçük bir JSON okuyucu (ek kitaplık yüklenmesin diye).
-    // Diziler List<object>, yazılar string olarak döner; sayılar yazı olarak bırakılır; nesneler atlanır (null).
+    // ------------------------------------------------------------------ Güncelleme
+
+    // GitHub'daki son sürüme bakar; daha yenisi varsa SnipLingo.exe dosyasını indirir, doğrular ve
+    // çalışan dosyanın yerine koyar. Yeni sürüm yayınlamak için: SURUM'u artır, release.ps1'i çalıştır.
+    internal static class Guncelleme
+    {
+        public const string SURUM = "1.0.0";
+        private const string SON_SURUM = "https://api.github.com/repos/yucazer0/SnipLingo/releases/latest";
+        private const string DOSYA = "SnipLingo.exe";            // sürümdeki dosyanın adı
+        private const int SURE = 15000;                          // ms: sürüm sorgusu en çok bu kadar sürer
+        private const int INDIRME_SURESI = 120000;               // ms: indirme en çok bu kadar sürer
+        private const long EN_BUYUK = 50L * 1024 * 1024;         // bundan büyük dosya indirilmez
+
+        internal sealed class Bilgi
+        {
+            public Version Surum;
+            public string Yazi;   // "1.0.1"
+            public string Adres;  // exe'nin indirme adresi
+            public long Boyut;
+            public string Ozet;   // SHA-256 (küçük harf, onaltılık); GitHub vermediyse null
+        }
+
+        private static HttpWebRequest Istek(string adres, string kabul)
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            HttpWebRequest istek = (HttpWebRequest)WebRequest.Create(adres);
+            istek.Method = "GET";
+            istek.UserAgent = "SnipLingo/" + SURUM;
+            istek.Accept = kabul;
+            istek.Timeout = SURE;
+            istek.ReadWriteTimeout = SURE;
+            istek.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            return istek;
+        }
+
+        // İşi ayrı bir iş parçacığında yapar ve süreyi kesin olarak sınırlar: HttpWebRequest'in kendi zaman
+        // aşımı bağlantı kurma / vekil sunucu aşamasını kapsamıyor, yanıt vermeyen ağda çok uzun bekleyebiliyor.
+        private static void Sinirli(HttpWebRequest istek, int sure, ThreadStart yapilacak)
+        {
+            Exception hata = null;
+            Thread t = new Thread(delegate()
+            {
+                try { yapilacak(); }
+                catch (Exception ex) { hata = ex; }
+            });
+            t.IsBackground = true;
+            t.Start();
+            if (!t.Join(sure))
+            {
+                try { istek.Abort(); } catch { }
+                t.Join(3000); // yarıda kalan iş dosyayı bıraksın
+                throw new WebException("Güncelleme sunucusu zamanında yanıt vermedi.", WebExceptionStatus.Timeout);
+            }
+            if (hata != null) throw hata;
+        }
+
+        // "v1.2.3" ya da "1.2.3" -> Version. Karşılaştırma doğru olsun diye eksik haneler 0 sayılır.
+        public static bool SurumCoz(string yazi, out Version surum)
+        {
+            surum = null;
+            yazi = (yazi ?? "").Trim();
+            if (yazi.StartsWith("v", StringComparison.OrdinalIgnoreCase)) yazi = yazi.Substring(1);
+            string[] p = yazi.Split('.');
+            if (p.Length < 1 || p.Length > 4) return false;
+            int[] n = new int[4];
+            for (int i = 0; i < p.Length; i++)
+            {
+                if (p[i].Length == 0 || p[i].Length > 6) return false;
+                foreach (char c in p[i]) if (c < '0' || c > '9') return false;
+                n[i] = int.Parse(p[i]);
+            }
+            surum = new Version(n[0], n[1], n[2], n[3]);
+            return true;
+        }
+
+        private static string Al(Dictionary<string, object> nesne, string ad)
+        {
+            object o;
+            return nesne.TryGetValue(ad, out o) ? o as string : null;
+        }
+
+        // Bu programdan daha yeni bir sürüm yayınlandıysa bilgisini, yoksa null döndürür. Ağ hatasında istisna atar.
+        public static Bilgi Denetle()
+        {
+            string yanit = null;
+            try
+            {
+                HttpWebRequest istek = Istek(SON_SURUM, "application/vnd.github+json");
+                Sinirli(istek, SURE, delegate()
+                {
+                    using (HttpWebResponse r = (HttpWebResponse)istek.GetResponse())
+                    using (StreamReader okuyucu = new StreamReader(r.GetResponseStream(), Encoding.UTF8))
+                    {
+                        yanit = okuyucu.ReadToEnd();
+                    }
+                });
+            }
+            catch (WebException ex)
+            {
+                HttpWebResponse r = ex.Response as HttpWebResponse;
+                if (r != null && r.StatusCode == HttpStatusCode.NotFound) return null; // henüz hiç sürüm yayınlanmamış
+                throw;
+            }
+
+            Dictionary<string, object> kok = Json.Coz(yanit) as Dictionary<string, object>;
+            if (kok == null) throw new FormatException("Sürüm bilgisi okunamadı.");
+            Version simdiki, son;
+            SurumCoz(SURUM, out simdiki);
+            if (!SurumCoz(Al(kok, "tag_name"), out son)) throw new FormatException("Sürüm adı anlaşılamadı.");
+            if (son <= simdiki) return null;
+
+            object dosyalar;
+            kok.TryGetValue("assets", out dosyalar);
+            List<object> liste = dosyalar as List<object>;
+            if (liste == null) return null;
+            foreach (object o in liste)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                if (d == null || !string.Equals(Al(d, "name"), DOSYA, StringComparison.OrdinalIgnoreCase)) continue;
+
+                Bilgi b = new Bilgi();
+                b.Surum = son;
+                b.Yazi = son.Revision > 0 ? son.ToString(4) : son.ToString(3);
+                b.Adres = Al(d, "browser_download_url") ?? "";
+                Uri u;
+                if (!Uri.TryCreate(b.Adres, UriKind.Absolute, out u) || u.Scheme != Uri.UriSchemeHttps ||
+                    !string.Equals(u.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new FormatException("İndirme adresi beklenen yerde değil.");
+                }
+                if (!long.TryParse(Al(d, "size"), out b.Boyut) || b.Boyut < 1024 || b.Boyut > EN_BUYUK)
+                {
+                    throw new FormatException("Dosya boyutu beklenen aralıkta değil.");
+                }
+                string ozet = Al(d, "digest") ?? "";
+                if (ozet.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) && ozet.Length == 7 + 64)
+                {
+                    b.Ozet = ozet.Substring(7).ToLowerInvariant();
+                }
+                return b;
+            }
+            return null; // sürüm var ama içinde exe yok
+        }
+
+        // Yeni exe'yi programın yanına "<exe>.yeni" adıyla indirir ve doğrular; dosyanın yolunu döndürür.
+        public static string Indir(Bilgi b)
+        {
+            string yeni = Application.ExecutablePath + ".yeni";
+            try
+            {
+                HttpWebRequest istek = Istek(b.Adres, "application/octet-stream");
+                istek.AutomaticDecompression = DecompressionMethods.None;
+                long toplam = 0;
+                Sinirli(istek, INDIRME_SURESI, delegate()
+                {
+                    using (HttpWebResponse r = (HttpWebResponse)istek.GetResponse())
+                    using (Stream gelen = r.GetResponseStream())
+                    using (FileStream dosya = new FileStream(yeni, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        byte[] tampon = new byte[32768];
+                        int n;
+                        while ((n = gelen.Read(tampon, 0, tampon.Length)) > 0)
+                        {
+                            toplam += n;
+                            if (toplam > b.Boyut) throw new InvalidDataException("İndirilen dosya beklenenden büyük.");
+                            dosya.Write(tampon, 0, n);
+                        }
+                    }
+                });
+                if (toplam != b.Boyut) throw new InvalidDataException("İndirilen dosya eksik.");
+
+                using (FileStream dosya = new FileStream(yeni, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (dosya.ReadByte() != 'M' || dosya.ReadByte() != 'Z') throw new InvalidDataException("İndirilen dosya bir program değil.");
+                    if (b.Ozet != null)
+                    {
+                        dosya.Position = 0;
+                        StringBuilder sb = new StringBuilder(64);
+                        using (System.Security.Cryptography.SHA256 sha = new System.Security.Cryptography.SHA256CryptoServiceProvider())
+                        {
+                            foreach (byte x in sha.ComputeHash(dosya)) sb.Append(x.ToString("x2"));
+                        }
+                        if (sb.ToString() != b.Ozet) throw new InvalidDataException("İndirilen dosyanın özeti tutmuyor.");
+                    }
+                }
+                return yeni;
+            }
+            catch
+            {
+                try { File.Delete(yeni); } catch { }
+                throw;
+            }
+        }
+
+        // Çalışan exe'yi "<exe>.eski" yapar, indirileni yerine koyar. (Windows çalışan dosyanın adını değiştirmeye izin verir.)
+        public static void Degistir(string yeni)
+        {
+            string exe = Application.ExecutablePath;
+            string eski = exe + ".eski";
+            if (File.Exists(eski)) File.Delete(eski);
+            File.Move(exe, eski);
+            try { File.Move(yeni, exe); }
+            catch
+            {
+                try { File.Move(eski, exe); } catch { }
+                throw;
+            }
+        }
+
+        // Değiştirmeden sonra yeni kopya başlatılamadıysa eski dosyayı yerine koyar.
+        public static void GeriAl()
+        {
+            string exe = Application.ExecutablePath;
+            try
+            {
+                if (!File.Exists(exe + ".eski")) return;
+                if (File.Exists(exe)) File.Delete(exe);
+                File.Move(exe + ".eski", exe);
+            }
+            catch { }
+        }
+
+        // Önceki güncellemeden kalan dosyaları siler.
+        public static void Temizle()
+        {
+            string exe = Application.ExecutablePath;
+            try { if (File.Exists(exe + ".eski")) File.Delete(exe + ".eski"); } catch { }
+            try { if (File.Exists(exe + ".yeni")) File.Delete(exe + ".yeni"); } catch { }
+        }
+
+        public static string HataYazisi(Exception ex)
+        {
+            if (ex is WebException) return "Güncelleme indirilemedi. İnternet bağlantını denetleyip yeniden dene.";
+            if (ex is InvalidDataException) return "İndirilen dosya doğrulanamadı, bu yüzden güncelleme yapılmadı. Biraz sonra yeniden dene.";
+            if (ex is UnauthorizedAccessException || ex is IOException)
+            {
+                return "Güncelleme kurulamadı: programın bulunduğu klasöre yazılamıyor.\n\n" +
+                       "SnipLingo.exe dosyasını Masaüstü gibi bir klasöre taşıyıp yeniden dene.";
+            }
+            return "Güncelleme yapılamadı: " + ex.Message;
+        }
+    }
+
+    // Çeviri ve sürüm yanıtlarını çözmek için küçük bir JSON okuyucu (ek kitaplık yüklenmesin diye).
+    // Diziler List<object>, nesneler Dictionary<string, object>, yazılar string olarak döner; sayılar yazı olarak bırakılır.
     internal sealed class Json
     {
         private readonly string s;
@@ -2649,20 +3126,21 @@ namespace SnipLingo
             if (c == '{')
             {
                 i++;
+                Dictionary<string, object> nesne = new Dictionary<string, object>();
                 Bosluk();
-                if (i < s.Length && s[i] == '}') { i++; return null; }
+                if (i < s.Length && s[i] == '}') { i++; return nesne; }
                 while (true)
                 {
                     Bosluk();
-                    Yazi();
+                    string ad = Yazi();
                     Bosluk();
                     if (i >= s.Length || s[i] != ':') throw new FormatException("JSON nesnesi bozuk.");
                     i++;
-                    Deger();
+                    nesne[ad] = Deger();
                     Bosluk();
                     if (i >= s.Length) throw new FormatException("JSON erken bitti.");
                     if (s[i] == ',') { i++; continue; }
-                    if (s[i] == '}') { i++; return null; }
+                    if (s[i] == '}') { i++; return nesne; }
                     throw new FormatException("JSON nesnesi bozuk.");
                 }
             }

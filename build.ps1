@@ -1,9 +1,11 @@
 # SnipLingo'i derler (builds SnipLingo). Windows'un icindeki hazir derleyiciyi kullanir; hicbir sey indirmez.
+# -Cikti: exe'nin yazilacagi yer (verilmezse bu klasordeki SnipLingo.exe; calisan program once kapatilmali).
+param([string]$Cikti = '')
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $MyInvocation.MyCommand.Path
 $fw  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $md  = 'C:\Windows\System32\WinMetadata'
-$cikti = Join-Path $kok 'SnipLingo.exe'
+$cikti = if ($Cikti) { $Cikti } else { Join-Path $kok 'SnipLingo.exe' }
 
 $secenekler = @(
     '/nologo', '/target:winexe', '/optimize+', '/platform:anycpu', '/codepage:65001',

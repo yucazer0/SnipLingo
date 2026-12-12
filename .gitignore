@@ -2,3 +2,5 @@
 *.exe
 ayarlar.ini
 hata.log
+*.eski
+*.yeni

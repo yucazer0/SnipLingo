@@ -4,6 +4,10 @@ Select an area of your screen and either copy the text inside it or see its Turk
 
 *Türkçe açıklama aşağıda.*
 
+## Download
+
+Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLingo/releases/latest) and run it; there is nothing to install. The file is not code-signed, so Windows may show a "Windows protected your PC" warning the first time: choose **More info**, then **Run anyway**.
+
 ## What it does
 
 **Copy.** Press the copy hotkey, drag a rectangle over any text (a web page, an image, a video frame, an error dialog) and release. The overlay closes at once and the text is in your clipboard. No window, no notification.
@@ -18,7 +22,8 @@ Select an area of your screen and either copy the text inside it or see its Turk
 - **Translating needs internet.** The text you select is sent to Google's translation endpoint (the unofficial one that needs no key). Do not select passwords or private text. Google may limit or close this endpoint at any time.
 - **Fast.** About 0.1 to 0.25 seconds from releasing the mouse to the result (measured on the author's PC). The first translation after starting the program can take around a second.
 - **Any hotkey.** Click a hotkey box, then press what you want: a key combination, a single key, or a mouse button (middle and side buttons alone; left and right click together with Ctrl, Alt or Shift).
-- **Small.** One executable of about 70 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
+- **Updates itself.** SnipLingo asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists you get a notification and a "Güncelle" (update) option in the tray menu and the settings window. One click downloads the new `SnipLingo.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated without that click. The check is a plain request to `api.github.com`; no text or settings are sent.
+- **Small.** One executable of about 80 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
 - **Tray icon.** Right click it for settings, start with Windows, and exit.
 - The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it.
 
@@ -51,6 +56,14 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 This produces `SnipLingo.exe` next to the script. Settings are stored in `ayarlar.ini` beside the executable.
 
+### Publishing an update
+
+1. Raise `SURUM` in `src/SnipLingo.cs` (for example `1.0.0` to `1.0.1`).
+2. Commit and push.
+3. Run `release.ps1 -Not "what changed"`. It builds the exe, creates the GitHub release `v<SURUM>` and uploads `SnipLingo.exe` to it, using the GitHub sign-in that `git push` already saved on the PC.
+
+Running copies pick the new release up on their next check.
+
 ## Known limits
 
 - Very small technical strings can be misread: `0x` may come out as `Ox`, and backslashes in file paths may be read as `X` or dropped. Larger text is read correctly.
@@ -73,11 +86,18 @@ Ekranda bir alan seç; içindeki yazıyı ya kopyala ya da Türkçesini gör. Te
 
 Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seçenekleri çıkar. Araç çalışırken exe'yi yeniden açarsan ayar penceresi gelir.
 
+### İndirme ve güncelleme
+
+- Programı [son sürüm sayfasından](https://github.com/yucazer0/SnipLingo/releases/latest) indir: `SnipLingo.exe`. Kurulum yok, dosyayı açman yeter.
+- Dosya imzalı olmadığı için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi**, sonra **Yine de çalıştır**.
+- Yeni sürüm çıkınca program bunu kendisi görür: bir bildirim çıkar, simgenin sağ tık menüsünde ve ayar penceresinin sol altında **Güncelle** seçeneği belirir. Tıklayınca yeni sürümü indirir, doğrular, kendini yeniler ve yeniden başlar. Sen tıklamadan hiçbir şey değişmez.
+- Ayar penceresinin sol altındaki **Sürüm** yazısına tıklarsan o an yeni sürüm var mı diye bakar.
+
 ### Bilmen gerekenler
 
 - Kopyalama internetsiz çalışır. Çeviri için internet gerekir ve seçtiğin yazı Google'a gönderilir; şifre ya da özel yazı seçme.
 - Türkçe karakterleri (ç, ğ, ı, İ, ö, ş, ü) tanır.
-- Yaklaşık 70 KB'lık tek dosya; boşta yaklaşık 3 MB bellek kullanır.
+- Yaklaşık 80 KB'lık tek dosya; boşta yaklaşık 3 MB bellek kullanır.
 
 ### Başka dildeki yazılar
 
