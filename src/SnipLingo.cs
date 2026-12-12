@@ -1,4 +1,4 @@
-// SnipText
+// SnipLingo
 // İki kısayol, tek program:
 //   Kopyala: kısayola bas -> ekranda bir alan seç -> o alandaki yazı sessizce panoya kopyalanır (internet gerekmez).
 //   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye çevrilip seçimin yanında küçük bir kutuda gösterilir
@@ -26,7 +26,7 @@ using WSoftwareBitmap = Windows.Graphics.Imaging.SoftwareBitmap;
 using WPixelFormat = Windows.Graphics.Imaging.BitmapPixelFormat;
 using WAlphaMode = Windows.Graphics.Imaging.BitmapAlphaMode;
 
-namespace SnipText
+namespace SnipLingo
 {
     internal static class Program
     {
@@ -36,7 +36,7 @@ namespace SnipText
             // Arka plan çöp toplayıcısını kapat: fazladan iş parçacığı ve bellek harcamasın.
             System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Batch;
 
-            // Sınama kipi: SnipText.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil]
+            // Sınama kipi: SnipLingo.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil]
             if (args.Length >= 3 && args[0] == "--dosya")
             {
                 return DosyaKipi(args);
@@ -50,7 +50,7 @@ namespace SnipText
             }
 
             bool ilk;
-            using (Mutex tekOrnek = new Mutex(true, "SnipText_TekOrnek_7C1E", out ilk))
+            using (Mutex tekOrnek = new Mutex(true, "SnipLingo_TekOrnek_7C1E", out ilk))
             {
                 if (!ilk)
                 {
@@ -528,8 +528,8 @@ namespace SnipText
             try
             {
                 File.WriteAllText(DosyaYolu,
-                    "; SnipText ayarlari\r\n" +
-                    "; Kisayollari ve cevrilecek yazinin dilini buradan degil, SnipText.exe'yi acarak degistir.\r\n" +
+                    "; SnipLingo ayarlari\r\n" +
+                    "; Kisayollari ve cevrilecek yazinin dilini buradan degil, SnipLingo.exe'yi acarak degistir.\r\n" +
                     "; kisayol = yaziyi kopyalar, ceviri = yaziyi cevirir\r\n" +
                     "kisayol=" + Kisayol + "\r\n" +
                     "ceviri=" + Ceviri + "\r\n" +
@@ -658,13 +658,13 @@ namespace SnipText
 
     internal sealed class AnaPencere : Form
     {
-        public static readonly uint WM_GOSTER = Native.RegisterWindowMessage("SnipText_AyarlariGoster_7C1E");
-        public const string GIZLI_BASLIK = "SnipText_GizliPencere_7C1E"; // ikinci kopya bu adla bizi bulur
+        public static readonly uint WM_GOSTER = Native.RegisterWindowMessage("SnipLingo_AyarlariGoster_7C1E");
+        public const string GIZLI_BASLIK = "SnipLingo_GizliPencere_7C1E"; // ikinci kopya bu adla bizi bulur
 
         private const int WM_HOTKEY = 0x0312;
         private const int DENEME_ID = 9; // bir kısayol denenirken kullanılan geçici numara (asılları 1 ve 2)
         private const string ACILIS_ANAHTARI = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ACILIS_ADI = "SnipText";
+        private const string ACILIS_ADI = "SnipLingo";
 
         private readonly Ayarlar ayarlar;
         private readonly Icon ikon;
@@ -780,7 +780,7 @@ namespace SnipText
 
         private string TepsiYazisi()
         {
-            string s = "SnipText (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
+            string s = "SnipLingo (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
             return s.Length > 63 ? s.Substring(0, 63) : s; // Windows sınırı
         }
 
@@ -899,7 +899,7 @@ namespace SnipText
             string hata = Etkinlestir();
             if (hata != null)
             {
-                MessageBox.Show(hata, "SnipText", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(hata, "SnipLingo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             BeginInvoke(new MethodInvoker(Bellek.Bosalt));
         }
@@ -1214,7 +1214,7 @@ namespace SnipText
                     {
                         sf.Alignment = StringAlignment.Center;
                         sf.LineAlignment = StringAlignment.Center;
-                        g.DrawString("T", yazi, Brushes.White, new RectangleF(0, 1, 32, 32), sf);
+                        g.DrawString("S", yazi, Brushes.White, new RectangleF(0, 1, 32, 32), sf);
                     }
                 }
                 IntPtr h = b.GetHicon();
@@ -1379,7 +1379,7 @@ namespace SnipText
             List<Control> ogeler = new List<Control>();
 
             Label baslik = new Label();
-            baslik.Text = "SnipText";
+            baslik.Text = "SnipLingo";
             baslik.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
             baslik.AutoSize = true;
             baslik.Location = new Point(18, 14);
@@ -1468,7 +1468,7 @@ namespace SnipText
             Font = new Font("Segoe UI", 9F);
             foreach (Control c in ogeler) Controls.Add(c);
 
-            Text = "SnipText";
+            Text = "SnipLingo";
             Icon = ikon;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -1715,7 +1715,7 @@ namespace SnipText
 
             Label giris = new Label();
             giris.Text =
-                "SnipText yazıyı Windows'un kendi yazı tanıma motoruyla okur. Windows her dil için ayrı, ücretsiz bir paket kullanır. " +
+                "SnipLingo yazıyı Windows'un kendi yazı tanıma motoruyla okur. Windows her dil için ayrı, ücretsiz bir paket kullanır. " +
                 "Bir dilin paketi kurulu değilse o dildeki yazı doğru okunamaz; çevirisi de yanlış çıkar.\r\n\r\n" +
                 "Latin harfli diller (Almanca, Fransızca, İspanyolca gibi) İngilizce paketiyle de okunur ama aksanlı harflerde hata olabilir. " +
                 "Rusça, Japonca, Arapça gibi farklı alfabeler için o dilin paketi şarttır.";
@@ -1780,7 +1780,7 @@ namespace SnipText
                 "3. Başlat düğmesine sağ tıkla; \"Terminal (Yönetici)\" ya da \"Windows PowerShell (Yönetici)\" seç.\r\n" +
                 "4. Açılan pencereye Ctrl+V ile yapıştır, Enter'a bas. Bitince \"Online : True\" yazar " +
                 "(internet gerekir, yaklaşık bir dakika sürer).\r\n" +
-                "5. SnipText'i kapatıp yeniden aç. Yeni dil \"Çevrilecek yazının dili\" listesinde görünür; oradan seç.\r\n\r\n" +
+                "5. SnipLingo'i kapatıp yeniden aç. Yeni dil \"Çevrilecek yazının dili\" listesinde görünür; oradan seç.\r\n\r\n" +
                 "Not: Windows Ayarlar > Zaman ve dil > Dil ve bölge bölümünden dili eklemek de çoğu zaman bu paketi kurar. " +
                 "Dil listede görünmezse yukarıdaki komutu kullan.";
             adimlar.Location = new Point(20, 344);
@@ -1813,7 +1813,7 @@ namespace SnipText
             Font = new Font("Segoe UI", 9F);
             foreach (Control c in ogeler) Controls.Add(c);
 
-            Text = "SnipText - dil ekleme rehberi";
+            Text = "SnipLingo - dil ekleme rehberi";
             Icon = ikon;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -2795,7 +2795,7 @@ namespace SnipText
             TopMost = true;
             KeyPreview = true;
             BackColor = ZEMIN;
-            Text = "SnipText";
+            Text = "SnipLingo";
             AccessibleName = metin; // ekran okuyucular çeviriyi okuyabilsin
             Bounds = new Rectangle(x, y, genislik, yukseklik);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |

@@ -1,4 +1,4 @@
-# SnipText
+# SnipLingo
 
 Select an area of your screen and either copy the text inside it or see its Turkish translation. One small program, two hotkeys.
 
@@ -24,18 +24,18 @@ Select an area of your screen and either copy the text inside it or see its Turk
 
 ## Reading other languages
 
-Windows reads each language with its own free OCR language pack. SnipText lists the installed ones under "Çevrilecek yazının dili" (language of the text to translate).
+Windows reads each language with its own free OCR language pack. SnipLingo lists the installed ones under "Çevrilecek yazının dili" (language of the text to translate).
 
 - Latin-script languages (German, French, Spanish) can be read with the English pack, with occasional mistakes on accented letters.
 - Other scripts (Russian, Japanese, Arabic and so on) need their own pack.
 
-To add a pack, run this in Windows PowerShell as administrator (replace `ja-JP` with your language), then restart SnipText:
+To add a pack, run this in Windows PowerShell as administrator (replace `ja-JP` with your language), then restart SnipLingo:
 
 ```powershell
 Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*ja-JP*' } | Add-WindowsCapability -Online
 ```
 
-The program has a step-by-step guide for this ("Başka dil ekle" in the settings window) that prepares the command for the language you pick. SnipText itself installs nothing.
+The program has a step-by-step guide for this ("Başka dil ekle" in the settings window) that prepares the command for the language you pick. SnipLingo itself installs nothing.
 
 ## Requirements
 
@@ -49,7 +49,7 @@ No SDK and no downloads: the script uses the C# compiler that is part of Windows
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This produces `SnipText.exe` next to the script. Settings are stored in `ayarlar.ini` beside the executable.
+This produces `SnipLingo.exe` next to the script. Settings are stored in `ayarlar.ini` beside the executable.
 
 ## Known limits
 
@@ -65,7 +65,7 @@ Ekranda bir alan seç; içindeki yazıyı ya kopyala ya da Türkçesini gör. Te
 
 ### Nasıl kullanılır
 
-1. `SnipText.exe` dosyasını aç.
+1. `SnipLingo.exe` dosyasını aç.
 2. İki kutu var: **Yazıyı kopyala** ve **Türkçeye çevir**. Kutuya tıkla, sonra kullanmak istediğin tuşa bas (klavye tuşu, tuş kombinasyonu ya da fare tuşu).
 3. **Uygula**, sonra **Başlat**. Pencere kapanır, araç saatin yanındaki simge alanında bekler.
 4. Kopyalama kısayoluna basıp alanı seçersen yazı panoya kopyalanır; `Ctrl+V` ile yapıştır.
@@ -83,4 +83,4 @@ Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seç
 
 Windows her dili ayrı, ücretsiz bir yazı tanıma paketiyle okur. Almanca, Fransızca, İspanyolca gibi Latin harfli diller İngilizce paketiyle de okunur (aksanlı harflerde hata olabilir). Rusça, Japonca, Arapça gibi alfabeler için o dilin paketi gerekir.
 
-Ayar penceresindeki **Başka dil ekle** bağlantısı adım adım anlatır ve seçtiğin dil için komutu hazırlar. Kurulumu sen yaparsın; SnipText kendisi hiçbir şey kurmaz.
+Ayar penceresindeki **Başka dil ekle** bağlantısı adım adım anlatır ve seçtiğin dil için komutu hazırlar. Kurulumu sen yaparsın; SnipLingo kendisi hiçbir şey kurmaz.

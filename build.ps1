@@ -1,9 +1,9 @@
-# SnipText'i derler (builds SnipText). Windows'un icindeki hazir derleyiciyi kullanir; hicbir sey indirmez.
+# SnipLingo'i derler (builds SnipLingo). Windows'un icindeki hazir derleyiciyi kullanir; hicbir sey indirmez.
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $MyInvocation.MyCommand.Path
 $fw  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $md  = 'C:\Windows\System32\WinMetadata'
-$cikti = Join-Path $kok 'SnipText.exe'
+$cikti = Join-Path $kok 'SnipLingo.exe'
 
 $secenekler = @(
     '/nologo', '/target:winexe', '/optimize+', '/platform:anycpu', '/codepage:65001',
@@ -20,7 +20,7 @@ $secenekler = @(
     "/r:$md\Windows.Graphics.winmd",
     "/r:$md\Windows.Media.winmd",
     "/r:$md\Windows.Storage.winmd",
-    (Join-Path $kok 'src\SnipText.cs')
+    (Join-Path $kok 'src\SnipLingo.cs')
 )
 
 & "$fw\csc.exe" @secenekler
