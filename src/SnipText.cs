@@ -1,6 +1,9 @@
 // SnipText
-// Kısayola bas -> ekranda bir alan seç -> o alandaki yazı sessizce panoya kopyalanır.
-// Windows'un kendi OCR motorunu kullanır; internet gerekmez, hiçbir şey kurulmaz.
+// İki kısayol, tek program:
+//   Kopyala: kısayola bas -> ekranda bir alan seç -> o alandaki yazı sessizce panoya kopyalanır (internet gerekmez).
+//   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye çevrilip seçimin yanında küçük bir kutuda gösterilir
+//            (okunan yazı çeviri için Google'ın çeviri hizmetine gönderilir; internet gerekir).
+// Yazıyı Windows'un kendi OCR motoru okur. Hiçbir şey kurulmaz.
 //
 // Akış: exe açılır -> tuş seçme penceresi -> Uygula -> Başlat -> pencere kapanır, araç simge alanında bekler.
 // Simgeye sağ tık -> Kapat.
@@ -11,6 +14,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -32,7 +36,7 @@ namespace SnipText
             // Arka plan çöp toplayıcısını kapat: fazladan iş parçacığı ve bellek harcamasın.
             System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Batch;
 
-            // Sınama kipi: SnipText.exe --dosya resim.png cikti.txt [dil]
+            // Sınama kipi: SnipText.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil]
             if (args.Length >= 3 && args[0] == "--dosya")
             {
                 return DosyaKipi(args);
@@ -82,13 +86,23 @@ namespace SnipText
             {
                 try
                 {
-                    string dil = args.Length >= 4 ? args[3] : "otomatik";
+                    string dil = args.Length >= 4 ? args[3] : "en";
+                    string hedef = args.Length >= 5 ? Cevirmen.DilKodu(args[4]) : "tr";
                     string metin;
+                    System.Diagnostics.Stopwatch saat = System.Diagnostics.Stopwatch.StartNew();
                     using (Bitmap b = new Bitmap(args[1]))
                     {
-                        metin = MetinOkuyucu.Oku(b, dil);
+                        metin = MetinOkuyucu.Oku(b, dil, true);
                     }
-                    File.WriteAllText(args[2], metin ?? "", new UTF8Encoding(false));
+                    long okuma = saat.ElapsedMilliseconds;
+                    string kaynakDil = null, ceviri = "";
+                    saat.Restart();
+                    if (!string.IsNullOrEmpty(metin)) ceviri = Cevirmen.Cevir(metin, hedef, out kaynakDil);
+                    long cevirme = saat.ElapsedMilliseconds;
+                    File.WriteAllText(args[2],
+                        "KAYNAK (okuma " + okuma + " ms):\r\n" + metin + "\r\n\r\nCEVIRI (" + kaynakDil + " -> " + hedef +
+                        ", " + cevirme + " ms):\r\n" + ceviri.Replace("\n", "\r\n") + "\r\n",
+                        new UTF8Encoding(false));
                 }
                 catch (Exception ex)
                 {
@@ -333,7 +347,8 @@ namespace SnipText
     // klavye kısayolunda hiç çalışmaz. İşlev olabildiğince hafiftir: fare hareketlerinde hemen döner.
     internal static class FareKancasi
     {
-        public const int WM_FARE_KISAYOL = 0x8001; // WM_APP + 1
+        public const int WM_FARE_KISAYOL = 0x8001; // WM_APP + 1; wParam = kısayol sırası (0: kopyala, 1: çevir)
+        public const int ADET = 2;
 
         private delegate IntPtr KancaIslevi(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -355,19 +370,23 @@ namespace SnipText
         private static readonly KancaIslevi islev = Geri; // çöp toplayıcı silmesin diye saklanır
         private static IntPtr kanca = IntPtr.Zero;
         private static IntPtr hedef = IntPtr.Zero;
-        private static int dugme;
-        private static uint mod;
-        private static bool birakmayiYut;
+        private static readonly int[] dugmeler = new int[ADET];  // 0 = o sıradaki kısayol fare tuşu değil
+        private static readonly uint[] modlar = new uint[ADET];
+        private static int yutulacak; // basması yutulan düğme; bırakması da yutulur (0 = yok)
 
         public static bool Etkin; // false iken tuş yutulmaz (alan seçme ekranı açıkken)
 
-        public static bool Kur(int fareDugmesi, uint modlar, IntPtr hedefPencere)
+        // fareDugmeleri[i] = 0 ise i. kısayol fare tuşu değildir.
+        public static bool Kur(int[] fareDugmeleri, uint[] modTuslari, IntPtr hedefPencere)
         {
             Kaldir();
-            dugme = fareDugmesi;
-            mod = modlar & (Kisayol.MOD_CONTROL | Kisayol.MOD_ALT | Kisayol.MOD_SHIFT | Kisayol.MOD_WIN);
+            for (int i = 0; i < ADET; i++)
+            {
+                dugmeler[i] = fareDugmeleri[i];
+                modlar[i] = modTuslari[i] & (Kisayol.MOD_CONTROL | Kisayol.MOD_ALT | Kisayol.MOD_SHIFT | Kisayol.MOD_WIN);
+            }
             hedef = hedefPencere;
-            birakmayiYut = false;
+            yutulacak = 0;
             kanca = SetWindowsHookEx(14 /* WH_MOUSE_LL */, islev, GetModuleHandle(null), 0);
             Etkin = kanca != IntPtr.Zero;
             return Etkin;
@@ -393,14 +412,14 @@ namespace SnipText
 
         private static bool Basili(int vk) { return GetAsyncKeyState(vk) < 0; }
 
-        private static bool ModlarUyuyor()
+        private static uint BasiliModlar()
         {
             uint m = 0;
             if (Basili(0x11)) m |= Kisayol.MOD_CONTROL;
             if (Basili(0x12)) m |= Kisayol.MOD_ALT;
             if (Basili(0x10)) m |= Kisayol.MOD_SHIFT;
             if (Basili(0x5B) || Basili(0x5C)) m |= Kisayol.MOD_WIN;
-            return m == mod;
+            return m;
         }
 
         private static IntPtr Geri(int nCode, IntPtr wParam, IntPtr lParam)
@@ -427,20 +446,27 @@ namespace SnipText
                             basma = ileti == 0x020B;
                             break;
                     }
-                    if (d != 0 && d == dugme)
+                    if (d != 0)
                     {
                         if (basma)
                         {
-                            if (Etkin && ModlarUyuyor())
+                            if (Etkin && (dugmeler[0] == d || dugmeler[1] == d))
                             {
-                                birakmayiYut = true;
-                                Native.PostMessage(hedef, WM_FARE_KISAYOL, IntPtr.Zero, IntPtr.Zero);
-                                return (IntPtr)1; // tuşu öteki programlara iletme
+                                uint m = BasiliModlar();
+                                for (int i = 0; i < ADET; i++)
+                                {
+                                    if (dugmeler[i] == d && modlar[i] == m)
+                                    {
+                                        yutulacak = d;
+                                        Native.PostMessage(hedef, WM_FARE_KISAYOL, (IntPtr)i, IntPtr.Zero);
+                                        return (IntPtr)1; // tuşu öteki programlara iletme
+                                    }
+                                }
                             }
                         }
-                        else if (birakmayiYut)
+                        else if (yutulacak == d)
                         {
-                            birakmayiYut = false;
+                            yutulacak = 0;
                             return (IntPtr)1;
                         }
                     }
@@ -454,8 +480,11 @@ namespace SnipText
 
     internal sealed class Ayarlar
     {
-        public string Kisayol = "Ctrl+Shift+X";
-        public string Dil = "otomatik";
+        public string Kisayol = "Ctrl+Shift+X";  // yazıyı kopyalama kısayolu
+        public string Ceviri = "Ctrl+Shift+Y";   // çeviri kısayolu
+        public string Dil = "otomatik";          // kopyalarken yazıyı okuyan motor
+        public string CeviriDil = "en";          // çevrilecek yazıyı okuyan motor (kurulu bir okuma dili)
+        public string Hedef = "tr";              // çevirinin yapılacağı dil
 
         public static string DosyaYolu
         {
@@ -483,7 +512,10 @@ namespace SnipText
                         string deger = s.Substring(i + 1).Trim();
                         if (deger.Length == 0) continue;
                         if (ad == "kisayol") a.Kisayol = deger;
+                        else if (ad == "ceviri") a.Ceviri = deger;
                         else if (ad == "dil") a.Dil = deger;
+                        else if (ad == "ceviridil") a.CeviriDil = deger;
+                        else if (ad == "hedef") a.Hedef = Cevirmen.DilKodu(deger);
                     }
                 }
             }
@@ -497,11 +529,19 @@ namespace SnipText
             {
                 File.WriteAllText(DosyaYolu,
                     "; SnipText ayarlari\r\n" +
-                    "; Kisayolu buradan degil, SnipText.exe'yi acip kutuya tiklayarak degistir.\r\n" +
+                    "; Kisayollari ve cevrilecek yazinin dilini buradan degil, SnipText.exe'yi acarak degistir.\r\n" +
+                    "; kisayol = yaziyi kopyalar, ceviri = yaziyi cevirir\r\n" +
                     "kisayol=" + Kisayol + "\r\n" +
+                    "ceviri=" + Ceviri + "\r\n" +
                     ";\r\n" +
-                    "; dil:  otomatik   tr   en\r\n" +
-                    "dil=" + Dil + "\r\n",
+                    "; dil: kopyalarken yaziyi okuyan motor.  otomatik   tr   en\r\n" +
+                    "dil=" + Dil + "\r\n" +
+                    ";\r\n" +
+                    "; ceviridil: cevrilecek yaziyi okuyan motor (Windows'ta kurulu bir okuma dili: en, ru, ja ...)\r\n" +
+                    "ceviridil=" + CeviriDil + "\r\n" +
+                    ";\r\n" +
+                    "; hedef: cevirinin yapilacagi dil.  tr = Turkce   en = Ingilizce   de = Almanca ...\r\n" +
+                    "hedef=" + Hedef + "\r\n",
                     new UTF8Encoding(false));
                 return true;
             }
@@ -551,6 +591,46 @@ namespace SnipText
         [DllImport("user32.dll")]
         public static extern bool HideCaret(IntPtr hWnd);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromRect(ref RECT lprc, uint dwFlags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        // Verilen ekran bölgesinin bulunduğu monitörün ölçeği (1.0 = %100, 1.5 = %150).
+        public static double EkranOlcegi(Rectangle r)
+        {
+            try
+            {
+                RECT rc = new RECT();
+                rc.Left = r.Left; rc.Top = r.Top; rc.Right = r.Right; rc.Bottom = r.Bottom;
+                IntPtr monitor = MonitorFromRect(ref rc, 2); // en yakın monitör
+                uint x, y;
+                if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, 0, out x, out y) == 0 && x >= 96) return x / 96.0;
+            }
+            catch { }
+            return 1.0;
+        }
+
+        // Windows 11'de pencerenin köşelerini yuvarlatır ve çerçeve rengini verir. Eski Windows'ta false döner.
+        public static bool KoseleriYuvarla(IntPtr pencere, int cerceveRengi)
+        {
+            try
+            {
+                int yuvarlak = 2; // DWMWCP_ROUND
+                if (DwmSetWindowAttribute(pencere, 33, ref yuvarlak, 4) != 0) return false;
+                DwmSetWindowAttribute(pencere, 34, ref cerceveRengi, 4);
+                return true;
+            }
+            catch { return false; }
+        }
+
         [DllImport("kernel32.dll")]
         public static extern IntPtr GetCurrentProcess();
 
@@ -582,7 +662,7 @@ namespace SnipText
         public const string GIZLI_BASLIK = "SnipText_GizliPencere_7C1E"; // ikinci kopya bu adla bizi bulur
 
         private const int WM_HOTKEY = 0x0312;
-        private const int KISAYOL_ID = 1;
+        private const int DENEME_ID = 9; // bir kısayol denenirken kullanılan geçici numara (asılları 1 ve 2)
         private const string ACILIS_ANAHTARI = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string ACILIS_ADI = "SnipText";
 
@@ -592,10 +672,15 @@ namespace SnipText
         private MenuItem acilisOgesi;
         private AyarPenceresi ayarPenceresi;
         private bool mesgul;
-        private bool kisayolKayitli;
+        private bool etkin;                              // kısayollar şu an çalışıyor mu
+        private readonly bool[] kayitli = new bool[2];   // klavye kısayolu Windows'a kayıtlı mı (0: kopyala, 1: çevir)
         private bool fareKisayolu;
         private bool basladi;
         private bool kapaniyor;
+        private SonucKutusu kutu;                    // ekrandaki çeviri kutusu (yoksa null)
+        private System.Windows.Forms.Timer bekleme;  // çeviri gecikirse "Çevriliyor" kutusunu açar
+        private Rectangle bekleyenYer;
+        private int sira;                            // her seçimde artar; eski sonuçlar gösterilmez
 
         public AnaPencere(Ayarlar a, bool sessiz)
         {
@@ -620,8 +705,6 @@ namespace SnipText
             }
         }
 
-        public string GecerliKisayol { get { return ayarlar.Kisayol; } }
-
         protected override void SetVisibleCore(bool value)
         {
             base.SetVisibleCore(false);
@@ -629,78 +712,138 @@ namespace SnipText
 
         protected override void WndProc(ref Message m)
         {
-            if ((m.Msg == WM_HOTKEY && m.WParam.ToInt64() == KISAYOL_ID) || m.Msg == FareKancasi.WM_FARE_KISAYOL)
+            if (m.Msg == WM_HOTKEY || m.Msg == FareKancasi.WM_FARE_KISAYOL)
             {
-                if (ayarPenceresi == null) BeginInvoke(new MethodInvoker(Yakala));
+                // Klavye kısayolunda wParam 1 (kopyala) ya da 2 (çevir); fare kısayolunda 0 ya da 1.
+                long w = m.WParam.ToInt64();
+                int no = m.Msg == WM_HOTKEY ? (int)w - 1 : (int)w;
+                if ((no == KOPYALA || no == CEVIR) && ayarPenceresi == null)
+                {
+                    bool cevir = no == CEVIR;
+                    BeginInvoke(new MethodInvoker(delegate { Yakala(cevir); }));
+                }
                 return;
             }
             if (WM_GOSTER != 0 && (uint)m.Msg == WM_GOSTER)
             {
                 // exe ikinci kez açıldı: ayar penceresini göster
-                BeginInvoke(new MethodInvoker(delegate { AyarlariGoster(null); }));
+                BeginInvoke(new MethodInvoker(delegate { KutuyuKapat(); AyarlariGoster(null); }));
                 return;
             }
             base.WndProc(ref m);
         }
 
-        // ---- kısayol
+        // ---- kısayollar (0: yazıyı kopyala, 1: çevir)
 
-        // Kısayol şu an kullanılabilir mi diye dener (kalıcı kayıt yapmaz). Uygunsa null döner.
-        public string KisayoluDene(string yazi)
+        public const int KOPYALA = 0;
+        public const int CEVIR = 1;
+        private static readonly string[] KISAYOL_ADI = { "Kopyalama kısayolu", "Çeviri kısayolu" };
+
+        public string GecerliKisayol(int no) { return no == KOPYALA ? ayarlar.Kisayol : ayarlar.Ceviri; }
+        public string CeviriDili { get { return ayarlar.CeviriDil; } }
+        public string HedefDil { get { return ayarlar.Hedef; } }
+
+        // Kısayollar şu an kullanılabilir mi diye dener (kalıcı kayıt yapmaz). Uygunsa null döner.
+        public string KisayollariDene(string[] yazilar)
         {
-            Tus t;
-            if (!Kisayol.Coz(yazi, out t)) return "Geçerli bir kısayol seç.";
-            if (kisayolKayitli) return null; // zaten bizde kayıtlıysa sorun yok
-            if (t.Fare != 0) return null;    // fare tuşları başka programla çakışmaz
-            if (!Native.RegisterHotKey(Handle, KISAYOL_ID, t.Mod | Kisayol.MOD_NOREPEAT, (uint)t.Vk)) return CakismaMesaji(t);
-            Native.UnregisterHotKey(Handle, KISAYOL_ID);
+            Tus[] t = new Tus[2];
+            for (int i = 0; i < 2; i++)
+            {
+                if (!Kisayol.Coz(yazilar[i], out t[i])) return KISAYOL_ADI[i] + ": geçerli bir tuş seç.";
+            }
+            if (Kisayol.Sakla(t[0]) == Kisayol.Sakla(t[1])) return "İki kısayol aynı olamaz. Birini değiştir.";
+            if (etkin) return null; // zaten bizde kayıtlıysa sorun yok
+            for (int i = 0; i < 2; i++)
+            {
+                if (t[i].Fare != 0) continue; // fare tuşları başka programla çakışmaz
+                if (!Native.RegisterHotKey(Handle, DENEME_ID, t[i].Mod | Kisayol.MOD_NOREPEAT, (uint)t[i].Vk))
+                    return KISAYOL_ADI[i] + ": " + CakismaMesaji(t[i]);
+                Native.UnregisterHotKey(Handle, DENEME_ID);
+            }
             return null;
         }
 
-        public bool KisayoluKaydet(string yazi)
+        public bool AyarlariKaydet(string[] yazilar, string ceviriDil)
         {
-            string eski = ayarlar.Kisayol;
-            ayarlar.Kisayol = yazi;
-            if (!ayarlar.Kaydet()) { ayarlar.Kisayol = eski; return false; }
+            string e0 = ayarlar.Kisayol, e1 = ayarlar.Ceviri, e2 = ayarlar.CeviriDil;
+            ayarlar.Kisayol = yazilar[0];
+            ayarlar.Ceviri = yazilar[1];
+            if (!string.IsNullOrEmpty(ceviriDil)) ayarlar.CeviriDil = ceviriDil;
+            if (!ayarlar.Kaydet())
+            {
+                ayarlar.Kisayol = e0; ayarlar.Ceviri = e1; ayarlar.CeviriDil = e2;
+                return false;
+            }
             if (tepsi != null) tepsi.Text = TepsiYazisi();
             return true;
         }
 
         private string TepsiYazisi()
         {
-            string s = "SnipText (" + Kisayol.Goster(ayarlar.Kisayol) + ")";
+            string s = "SnipText (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
             return s.Length > 63 ? s.Substring(0, 63) : s; // Windows sınırı
         }
 
         private string Etkinlestir()
         {
-            if (kisayolKayitli) return null;
-            Tus t;
-            if (!Kisayol.Coz(ayarlar.Kisayol, out t)) return "Kayıtlı kısayol geçersiz. Kutuya tıklayıp yeni bir tuş seç, sonra Uygula'ya bas.";
-            if (t.Fare != 0)
+            if (etkin) return null;
+            Tus[] t = new Tus[2];
+            for (int i = 0; i < 2; i++)
             {
-                // Fare tuşu: yalnızca bu durumda fare izleyicisi kurulur.
-                if (!FareKancasi.Kur(t.Fare, t.Mod, Handle)) return "Fare tuşu izlenemedi. Başka bir kısayol seç.";
-                fareKisayolu = true;
+                if (!Kisayol.Coz(GecerliKisayol(i), out t[i]))
+                    return KISAYOL_ADI[i] + " geçersiz. Kutuya tıklayıp yeni bir tuş seç, sonra Uygula'ya bas.";
             }
-            else
+            if (Kisayol.Sakla(t[0]) == Kisayol.Sakla(t[1])) return "İki kısayol aynı olamaz. Birini değiştir, sonra Uygula'ya bas.";
+
+            int[] fare = new int[2];
+            uint[] mod = new uint[2];
+            bool fareVar = false;
+            for (int i = 0; i < 2; i++)
             {
-                if (!Native.RegisterHotKey(Handle, KISAYOL_ID, t.Mod | Kisayol.MOD_NOREPEAT, (uint)t.Vk)) return CakismaMesaji(t);
-                fareKisayolu = false;
+                if (t[i].Fare != 0)
+                {
+                    fare[i] = t[i].Fare;
+                    mod[i] = t[i].Mod;
+                    fareVar = true;
+                    continue;
+                }
+                if (!Native.RegisterHotKey(Handle, i + 1, t[i].Mod | Kisayol.MOD_NOREPEAT, (uint)t[i].Vk))
+                {
+                    KlavyeyiBirak();
+                    return KISAYOL_ADI[i] + ": " + CakismaMesaji(t[i]);
+                }
+                kayitli[i] = true;
             }
-            kisayolKayitli = true;
+            // Fare izleyicisi yalnızca kısayollardan biri fare tuşuysa kurulur.
+            if (fareVar && !FareKancasi.Kur(fare, mod, Handle))
+            {
+                KlavyeyiBirak();
+                return "Fare tuşu izlenemedi. Başka bir kısayol seç.";
+            }
+            fareKisayolu = fareVar;
+            etkin = true;
             return null;
+        }
+
+        private void KlavyeyiBirak()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (kayitli[i])
+                {
+                    Native.UnregisterHotKey(Handle, i + 1);
+                    kayitli[i] = false;
+                }
+            }
         }
 
         private void Devredisi()
         {
-            if (kisayolKayitli)
-            {
-                if (fareKisayolu) FareKancasi.Kaldir();
-                else Native.UnregisterHotKey(Handle, KISAYOL_ID);
-                kisayolKayitli = false;
-                fareKisayolu = false;
-            }
+            if (!etkin) return;
+            KlavyeyiBirak();
+            if (fareKisayolu) FareKancasi.Kaldir();
+            fareKisayolu = false;
+            etkin = false;
         }
 
         private static string CakismaMesaji(Tus t)
@@ -812,6 +955,8 @@ namespace SnipText
         {
             if (kapaniyor) return;
             kapaniyor = true;
+            if (bekleme != null) bekleme.Stop();
+            KutuyuKapat();
             Devredisi();
             if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; }
             if (ayarPenceresi != null) { AyarPenceresi p = ayarPenceresi; ayarPenceresi = null; p.Close(); }
@@ -825,20 +970,27 @@ namespace SnipText
                 Devredisi();
                 if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; }
                 if (ikon != null) ikon.Dispose();
+                if (bekleme != null) bekleme.Dispose();
             }
             base.Dispose(disposing);
         }
 
         // ---- yakalama
 
-        private void Yakala()
+        // cevir = false: yazıyı panoya kopyala.  cevir = true: yazıyı çevirip kutuda göster.
+        private void Yakala(bool cevir)
         {
             if (mesgul || ayarPenceresi != null) return;
             mesgul = true;
-            FareKancasi.Etkin = false; // alan seçerken fare tuşları yutulmasın
+            sira++;                       // önceki çeviri hâlâ yoldaysa artık gösterilmesin
+            if (bekleme != null) bekleme.Stop();
+            KutuyuKapat();
+            FareKancasi.Etkin = false;    // alan seçerken fare tuşları yutulmasın
+            if (cevir) Cevirmen.Isit(ayarlar.Hedef); // alan seçilirken çeviri bağlantısı hazırlansın
 
             Bitmap ekran = null;
             Bitmap kirpik = null;
+            Rectangle yer = Rectangle.Empty; // seçimin ekrandaki yeri (kutu oraya konur)
             try
             {
                 // Ekranın o anki halini dondur (bütün monitörler).
@@ -863,6 +1015,7 @@ namespace SnipText
                     if (secim.Width >= 3 && secim.Height >= 3)
                     {
                         kirpik = ekran.Clone(secim, PixelFormat.Format24bppRgb);
+                        yer = new Rectangle(secim.X + sanal.X, secim.Y + sanal.Y, secim.Width, secim.Height);
                     }
                 }
             }
@@ -871,7 +1024,7 @@ namespace SnipText
             {
                 if (ekran != null) ekran.Dispose();
                 mesgul = false;
-                if (fareKisayolu && kisayolKayitli)
+                if (fareKisayolu && etkin)
                 {
                     FareKancasi.Yenile();
                     FareKancasi.Etkin = true;
@@ -884,13 +1037,90 @@ namespace SnipText
                 return;
             }
 
-            // Seçim ekranı çoktan kapandı; yazıyı ayrı bir iş parçacığında oku, bitince panoya koy.
+            // Seçim ekranı çoktan kapandı; yazıyı ayrı bir iş parçacığında oku ve çevir, bitince kutuyu aç.
+            if (!cevir)
+            {
+                KopyalaBasla(kirpik);
+                return;
+            }
+
             Bitmap resim = kirpik;
+            string dil = ayarlar.CeviriDil;
+            string hedef = ayarlar.Hedef;
+            int no = sira;
+            Rectangle kutuYeri = yer;
+            Thread isci = new Thread(delegate()
+            {
+                string kaynak = null, yazi = null, altYazi = null;
+                bool hata = false;
+                try { kaynak = MetinOkuyucu.Oku(resim, dil, true); }
+                catch (Exception ex)
+                {
+                    Gunluk.Yaz(ex);
+                    hata = true;
+                    yazi = "Yazı okunamadı (ayrıntısı hata.log dosyasında).";
+                }
+                finally { resim.Dispose(); }
+
+                if (!hata)
+                {
+                    if (string.IsNullOrEmpty(kaynak))
+                    {
+                        hata = true;
+                        yazi = "Bu alanda yazı bulunamadı.";
+                    }
+                    else
+                    {
+                        try
+                        {
+                            string kaynakDil;
+                            yazi = Cevirmen.Cevir(kaynak, hedef, out kaynakDil);
+                            if (!string.IsNullOrEmpty(kaynakDil))
+                                altYazi = kaynakDil.ToUpperInvariant() + " → " + hedef.ToUpperInvariant();
+                        }
+                        catch (WebException ex)
+                        {
+                            hata = true;
+                            yazi = Cevirmen.HataYazisi(ex);
+                        }
+                        catch (Exception ex)
+                        {
+                            Gunluk.Yaz(ex);
+                            hata = true;
+                            yazi = "Çeviri yapılamadı: çeviri hizmetinden beklenmeyen bir yanıt geldi.";
+                        }
+                    }
+                }
+
+                string gosterilecek = yazi;
+                string alt = altYazi;
+                bool hataMi = hata;
+                try { BeginInvoke(new MethodInvoker(delegate { SonucuGoster(no, gosterilecek, hataMi, kutuYeri, alt); })); }
+                catch { }
+            });
+            isci.IsBackground = true;
+            isci.SetApartmentState(ApartmentState.MTA);
+            isci.Start();
+
+            // İnternet yavaşsa ekran boş kalmasın: çeviri kısa sürede gelmezse "Çevriliyor" kutusu çıkar.
+            bekleyenYer = yer;
+            if (bekleme == null)
+            {
+                bekleme = new System.Windows.Forms.Timer();
+                bekleme.Interval = 400;
+                bekleme.Tick += BeklemeDoldu;
+            }
+            bekleme.Start();
+        }
+
+        // Kopyalama: yazıyı ayrı bir iş parçacığında oku, bitince sessizce panoya koy.
+        private void KopyalaBasla(Bitmap resim)
+        {
             string dil = ayarlar.Dil;
             Thread okuyucu = new Thread(delegate()
             {
                 string metin = null;
-                try { metin = MetinOkuyucu.Oku(resim, dil); }
+                try { metin = MetinOkuyucu.Oku(resim, dil, false); }
                 catch (Exception ex) { Gunluk.Yaz(ex); }
                 finally { resim.Dispose(); }
 
@@ -910,6 +1140,53 @@ namespace SnipText
         {
             try { Clipboard.SetDataObject(metin, true, 10, 100); }
             catch (Exception ex) { Gunluk.Yaz(ex); }
+        }
+
+        private void BeklemeDoldu(object sender, EventArgs e)
+        {
+            bekleme.Stop();
+            if (kapaniyor || mesgul || kutu != null) return;
+            KutuAc("Çevriliyor…", false, true, bekleyenYer, null);
+        }
+
+        private void SonucuGoster(int no, string yazi, bool hata, Rectangle yer, string altYazi)
+        {
+            if (no != sira || kapaniyor) return; // bu arada yeni bir seçim başladı ya da vazgeçildi
+            if (bekleme != null) bekleme.Stop();
+            KutuyuKapat();
+            KutuAc(yazi, hata, false, yer, altYazi);
+        }
+
+        private void KutuAc(string yazi, bool hata, bool bekliyor, Rectangle yer, string altYazi)
+        {
+            try
+            {
+                SonucKutusu k = new SonucKutusu(yazi, yer, hata, bekliyor, altYazi);
+                k.FormClosed += KutuKapandi;
+                kutu = k;
+                k.Goster();
+            }
+            catch (Exception ex) { Gunluk.Yaz(ex); }
+        }
+
+        // Kutuyu kullanıcı kapattı (Esc, kutuya tıklama ya da başka bir yere tıklama).
+        private void KutuKapandi(object sender, FormClosedEventArgs e)
+        {
+            SonucKutusu k = (SonucKutusu)sender;
+            if (k != kutu) return;
+            kutu = null;
+            if (k.Bekliyor) sira++; // "Çevriliyor" kutusu kapatıldı: çeviri gelince gösterilmesin
+            if (!kapaniyor) BeginInvoke(new MethodInvoker(Bellek.Bosalt)); // iş bitti: belleği geri ver
+        }
+
+        // Kutuyu biz kapatıyoruz (yeni seçim başladı ya da sonuç geldi).
+        private void KutuyuKapat()
+        {
+            if (kutu == null) return;
+            SonucKutusu k = kutu;
+            kutu = null;
+            k.FormClosed -= KutuKapandi;
+            try { k.Close(); } catch { }
         }
 
         private static Icon IkonUret()
@@ -1063,6 +1340,15 @@ namespace SnipText
         }
     }
 
+    // Dil listelerindeki bir satır.
+    internal sealed class DilOgesi
+    {
+        public readonly string Etiket;
+        public readonly string Ad;
+        public DilOgesi(string etiket, string ad) { Etiket = etiket; Ad = ad; }
+        public override string ToString() { return Ad; }
+    }
+
     internal sealed class AyarPenceresi : Form
     {
         private static readonly Color KIRMIZI = Color.FromArgb(196, 43, 28);
@@ -1072,68 +1358,115 @@ namespace SnipText
         private const string DINLEME_YAZISI = "Şimdi tuşa bas...";
 
         private readonly AnaPencere ana;
-        private readonly TusDugmesi kutu;
+        private readonly Icon simge;
+        private readonly TusDugmesi[] kutular = new TusDugmesi[2]; // 0: kopyala, 1: çevir
+        private readonly ComboBox dilKutusu;
         private readonly Label durum;
         private readonly Button uygulaDugmesi;
         private readonly Button baslatDugmesi;
 
-        private string uygulanan; // kayıtlı (uygulanmış) kısayol, ayarlar.ini biçiminde; geçersizse null
-        private string secilen;   // kutuda görünen geçerli seçim; yoksa null
+        private readonly string[] uygulanan = new string[2]; // kayıtlı kısayollar (ayarlar.ini biçiminde); geçersizse null
+        private readonly string[] secilen = new string[2];   // kutularda görünen geçerli seçimler; yoksa null
+        private string uygulananDil;                         // kayıtlı "çevrilecek yazının dili" (dil etiketi)
+        private bool dilDolduruluyor;
 
         public AyarPenceresi(AnaPencere anaPencere, string hata, Icon ikon)
         {
             ana = anaPencere;
+            simge = ikon;
 
             SuspendLayout();
+            List<Control> ogeler = new List<Control>();
 
             Label baslik = new Label();
             baslik.Text = "SnipText";
             baslik.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
             baslik.AutoSize = true;
             baslik.Location = new Point(18, 14);
+            ogeler.Add(baslik);
 
             Label aciklama = new Label();
-            aciklama.Text = "Kısayol tuşu: önce kutuya tıkla, sonra kullanmak istediğin tuşa bas.";
-            aciklama.Location = new Point(20, 50);
-            aciklama.Size = new Size(360, 20);
+            aciklama.Text = "Kısayollar: önce kutuya tıkla, sonra kullanmak istediğin tuşa bas.";
+            aciklama.Location = new Point(20, 48);
+            aciklama.Size = new Size(380, 20);
+            ogeler.Add(aciklama);
 
-            kutu = new TusDugmesi();
-            kutu.Font = new Font("Segoe UI", 13F);
-            kutu.Location = new Point(20, 76);
-            kutu.Size = new Size(360, 38);
-            kutu.TabIndex = 0;
-            kutu.DinlemeDegisti += DinlemeDegisti;
-            kutu.Onizleme += OnizlemeGoster;
-            kutu.Secildi += TusSecildi;
+            string hedef = ana.HedefDil;
+            for (int i = 0; i < 2; i++)
+            {
+                int no = i;
+                Label ad = new Label();
+                if (i == AnaPencere.KOPYALA) ad.Text = "Yazıyı kopyala";
+                else ad.Text = string.Equals(hedef, "tr", StringComparison.OrdinalIgnoreCase) ? "Türkçeye çevir" : "Çevir (hedef dil: " + hedef + ")";
+                ad.AutoSize = true;
+                ad.Location = new Point(20, 76 + i * 62);
+                ogeler.Add(ad);
+
+                TusDugmesi k = new TusDugmesi();
+                k.Font = new Font("Segoe UI", 12F);
+                k.Location = new Point(20, 95 + i * 62);
+                k.Size = new Size(380, 34);
+                k.TabIndex = i;
+                k.DinlemeDegisti += delegate(bool basladi) { DinlemeDegisti(no, basladi); };
+                k.Onizleme += delegate(Keys mods) { OnizlemeGoster(no, mods); };
+                k.Secildi += delegate(Keys mods, Keys tus, int fare) { TusSecildi(no, mods, tus, fare); };
+                kutular[i] = k;
+                ogeler.Add(k);
+            }
+
+            Label dilAdi = new Label();
+            dilAdi.Text = "Çevrilecek yazının dili:";
+            dilAdi.AutoSize = true;
+            dilAdi.Location = new Point(20, 207);
+            ogeler.Add(dilAdi);
+
+            dilKutusu = new ComboBox();
+            dilKutusu.DropDownStyle = ComboBoxStyle.DropDownList;
+            dilKutusu.Location = new Point(158, 203);
+            dilKutusu.Size = new Size(150, 23);
+            dilKutusu.TabIndex = 2;
+            dilKutusu.SelectedIndexChanged += delegate
+            {
+                if (dilDolduruluyor) return;
+                uygulaDugmesi.Enabled = Degisti();
+                OlaganDurum();
+            };
+            ogeler.Add(dilKutusu);
+
+            LinkLabel rehber = new LinkLabel();
+            rehber.Text = "Başka dil ekle";
+            rehber.AutoSize = true;
+            rehber.Location = new Point(316, 207);
+            rehber.TabIndex = 3;
+            rehber.LinkClicked += delegate { RehberiAc(); };
+            ogeler.Add(rehber);
 
             durum = new Label();
-            durum.Location = new Point(20, 122);
-            durum.Size = new Size(360, 60);
+            durum.Location = new Point(20, 236);
+            durum.Size = new Size(380, 58);
+            ogeler.Add(durum);
 
             uygulaDugmesi = new Button();
             uygulaDugmesi.Text = "Uygula";
-            uygulaDugmesi.Location = new Point(196, 190);
+            uygulaDugmesi.Location = new Point(216, 302);
             uygulaDugmesi.Size = new Size(88, 30);
-            uygulaDugmesi.TabIndex = 1;
+            uygulaDugmesi.TabIndex = 4;
             uygulaDugmesi.Click += delegate { Uygula(); };
+            ogeler.Add(uygulaDugmesi);
 
             baslatDugmesi = new Button();
             baslatDugmesi.Text = "Başlat";
-            baslatDugmesi.Location = new Point(292, 190);
+            baslatDugmesi.Location = new Point(312, 302);
             baslatDugmesi.Size = new Size(88, 30);
-            baslatDugmesi.TabIndex = 2;
+            baslatDugmesi.TabIndex = 5;
             baslatDugmesi.Click += delegate { BaslatTiklandi(); };
+            ogeler.Add(baslatDugmesi);
 
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(400, 236);
+            ClientSize = new Size(420, 346);
             Font = new Font("Segoe UI", 9F);
-            Controls.Add(baslik);
-            Controls.Add(aciklama);
-            Controls.Add(kutu);
-            Controls.Add(durum);
-            Controls.Add(uygulaDugmesi);
-            Controls.Add(baslatDugmesi);
+            foreach (Control c in ogeler) Controls.Add(c);
 
             Text = "SnipText";
             Icon = ikon;
@@ -1145,14 +1478,21 @@ namespace SnipText
             ResumeLayout(false);
             PerformLayout();
 
-            // Kayıtlı kısayolu göster.
-            Tus t;
-            if (Kisayol.Coz(ana.GecerliKisayol, out t))
+            // Kayıtlı ayarları göster.
+            for (int i = 0; i < 2; i++)
             {
-                uygulanan = Kisayol.Sakla(t);
-                secilen = uygulanan;
+                Tus t;
+                if (Kisayol.Coz(ana.GecerliKisayol(i), out t))
+                {
+                    uygulanan[i] = Kisayol.Sakla(t);
+                    secilen[i] = uygulanan[i];
+                }
             }
-            KutuyuYaz();
+            if (secilen[0] != null && secilen[0] == secilen[1]) { secilen[1] = null; uygulanan[1] = null; } // ikisi aynı olamaz
+            DilleriDoldur(ana.CeviriDili);
+            uygulananDil = SeciliDil();
+            KutuyuYaz(0);
+            KutuyuYaz(1);
             if (hata != null) DurumYaz(hata, KIRMIZI);
             else OlaganDurum();
             uygulaDugmesi.Enabled = false;
@@ -1166,47 +1506,100 @@ namespace SnipText
             base.WndProc(ref m);
         }
 
+        // ---- çevrilecek yazının dili
+
+        // Listeyi Windows'ta kurulu okuma dilleriyle doldurur ve verilen dili (yoksa Türkçe olmayan ilk dili) seçer.
+        private void DilleriDoldur(string secili)
+        {
+            dilDolduruluyor = true;
+            dilKutusu.Items.Clear();
+            foreach (KeyValuePair<string, string> d in MetinOkuyucu.KuruluDiller())
+            {
+                dilKutusu.Items.Add(new DilOgesi(d.Key, d.Value));
+            }
+            string s = (secili ?? "").Trim().ToLowerInvariant();
+            int sec = -1;
+            for (int i = 0; i < dilKutusu.Items.Count && sec < 0; i++)
+            {
+                string e = ((DilOgesi)dilKutusu.Items[i]).Etiket.ToLowerInvariant();
+                if (s.Length > 0 && (e == s || e.StartsWith(s + "-"))) sec = i;
+            }
+            for (int i = 0; i < dilKutusu.Items.Count && sec < 0; i++)
+            {
+                if (!((DilOgesi)dilKutusu.Items[i]).Etiket.ToLowerInvariant().StartsWith("tr")) sec = i;
+            }
+            if (sec < 0 && dilKutusu.Items.Count > 0) sec = 0;
+            if (sec >= 0) dilKutusu.SelectedIndex = sec;
+            dilDolduruluyor = false;
+        }
+
+        private string SeciliDil()
+        {
+            DilOgesi o = dilKutusu.SelectedItem as DilOgesi;
+            return o != null ? o.Etiket : null;
+        }
+
+        private void RehberiAc()
+        {
+            using (DilRehberi r = new DilRehberi(simge))
+            {
+                r.ShowDialog(this);
+            }
+            DilleriDoldur(SeciliDil()); // bu arada yeni bir dil kurulduysa listeye gelsin
+            uygulaDugmesi.Enabled = Degisti();
+        }
+
+        // ---- durum
+
+        private bool Degisti()
+        {
+            return secilen[0] != uygulanan[0] || secilen[1] != uygulanan[1] || SeciliDil() != uygulananDil;
+        }
+
         private void DurumYaz(string yazi, Color renk)
         {
             durum.ForeColor = renk;
             durum.Text = yazi;
         }
 
-        private void KutuyuYaz()
+        private void KutuyuYaz(int no)
         {
-            kutu.Text = secilen != null ? Kisayol.Goster(secilen) : "Tıkla ve tuş seç";
+            kutular[no].Text = secilen[no] != null ? Kisayol.Goster(secilen[no]) : "Tıkla ve tuş seç";
         }
 
         private void OlaganDurum()
         {
-            if (secilen == null)
-                DurumYaz("Henüz kısayol seçilmedi. Kutuya tıkla, sonra bir tuşa bas.", GRI);
-            else if (secilen == uygulanan)
-                DurumYaz("Şu anki kısayol: " + Kisayol.Goster(secilen) + ". Değiştirmek için kutuya tıkla; değiştirmeyeceksen Başlat'a bas.", GRI);
+            if (secilen[0] == null || secilen[1] == null)
+                DurumYaz("Seçilmemiş kısayol var. Kutuya tıkla, sonra bir tuşa bas.", GRI);
+            else if (!Degisti())
+                DurumYaz("Kopyalama: " + Kisayol.Goster(secilen[0]) + "   Çeviri: " + Kisayol.Goster(secilen[1]) +
+                         ". Değiştirmek için kutuya tıkla; değiştirmeyeceksen Başlat'a bas.", GRI);
             else
-                DurumYaz("Seçilen: " + Kisayol.Goster(secilen) + ". Kaydetmek için Uygula'ya bas.", GRI);
+                DurumYaz("Değişiklik var. Kaydetmek için Uygula'ya bas.", GRI);
         }
 
-        private void DinlemeDegisti(bool basladi)
+        // ---- tuş seçimi
+
+        private void DinlemeDegisti(int no, bool basladi)
         {
             if (basladi)
             {
-                kutu.Text = DINLEME_YAZISI;
+                kutular[no].Text = DINLEME_YAZISI;
                 DurumYaz("Dinliyorum: klavyeden bir tuşa bas ya da fare tuşunu bu kutunun üstünde tıkla. Vazgeçmek için Esc.", GRI);
             }
             else
             {
-                KutuyuYaz();
+                KutuyuYaz(no);
                 OlaganDurum();
             }
         }
 
-        private void OnizlemeGoster(Keys mods)
+        private void OnizlemeGoster(int no, Keys mods)
         {
-            kutu.Text = mods == Keys.None ? DINLEME_YAZISI : Kisayol.ModOnizleme(mods);
+            kutular[no].Text = mods == Keys.None ? DINLEME_YAZISI : Kisayol.ModOnizleme(mods);
         }
 
-        private void TusSecildi(Keys mods, Keys tus, int fare)
+        private void TusSecildi(int no, Keys mods, Keys tus, int fare)
         {
             Tus t = new Tus();
             t.Mod = Kisayol.ModCevir(mods);
@@ -1214,54 +1607,59 @@ namespace SnipText
             t.Fare = fare;
 
             string engel = Kisayol.Engel(t);
+            string yeni = engel == null ? Kisayol.Sakla(t) : null;
+            if (engel == null && yeni == secilen[1 - no])
+                engel = Kisayol.Goster(t) + " öbür kısayolda kullanılıyor. Başka bir tuş seç.";
             if (engel != null)
             {
-                kutu.Text = DINLEME_YAZISI; // dinlemeye devam: başka bir tuş denesin
+                kutular[no].Text = DINLEME_YAZISI; // dinlemeye devam: başka bir tuş denesin
                 DurumYaz(engel, KIRMIZI);
                 return;
             }
 
-            secilen = Kisayol.Sakla(t);
-            kutu.Bitir(); // kutuya seçilen tuşu yazar
-            bool degisti = secilen != uygulanan;
-            uygulaDugmesi.Enabled = degisti;
+            secilen[no] = yeni;
+            kutular[no].Bitir(); // kutuya seçilen tuşu yazar
+            uygulaDugmesi.Enabled = Degisti();
 
             string uyari = Kisayol.Uyari(t);
-            if (uyari != null) DurumYaz(uyari + (degisti ? " Yine de istiyorsan Uygula'ya bas." : ""), TURUNCU);
+            if (uyari != null)
+                DurumYaz(uyari + (secilen[no] != uygulanan[no] ? " Yine de istiyorsan Uygula'ya bas." : ""), TURUNCU);
         }
 
         private bool Uygula()
         {
-            if (secilen == null)
+            if (secilen[0] == null || secilen[1] == null)
             {
-                DurumYaz("Önce bir kısayol seç: kutuya tıkla, sonra bir tuşa bas.", KIRMIZI);
+                DurumYaz("Önce iki kısayolu da seç: kutuya tıkla, sonra bir tuşa bas.", KIRMIZI);
                 return false;
             }
-            string hata = ana.KisayoluDene(secilen);
+            string hata = ana.KisayollariDene(secilen);
             if (hata != null)
             {
                 DurumYaz(hata, KIRMIZI);
                 return false;
             }
-            if (!ana.KisayoluKaydet(secilen))
+            if (!ana.AyarlariKaydet(secilen, SeciliDil()))
             {
                 DurumYaz("Ayar dosyasına yazılamadı (ayarlar.ini). Klasörün yazılabilir olduğundan emin ol.", KIRMIZI);
                 return false;
             }
-            uygulanan = secilen;
+            uygulanan[0] = secilen[0];
+            uygulanan[1] = secilen[1];
+            uygulananDil = SeciliDil();
             uygulaDugmesi.Enabled = false;
-            DurumYaz("Kaydedildi: " + Kisayol.Goster(uygulanan) + ". Başlat'a basınca araç arka planda çalışmaya başlar.", YESIL);
+            DurumYaz("Kaydedildi. Başlat'a basınca araç arka planda çalışmaya başlar.", YESIL);
             return true;
         }
 
         private void BaslatTiklandi()
         {
-            if (secilen == null)
+            if (secilen[0] == null || secilen[1] == null)
             {
-                DurumYaz("Önce bir kısayol seç: kutuya tıkla, sonra bir tuşa bas.", KIRMIZI);
+                DurumYaz("Önce iki kısayolu da seç: kutuya tıkla, sonra bir tuşa bas.", KIRMIZI);
                 return;
             }
-            if (secilen != uygulanan && !Uygula()) return; // seçim değiştiyse önce kaydet
+            if (Degisti() && !Uygula()) return; // değişiklik varsa önce kaydet
 
             string hata = ana.Baslat();
             if (hata != null)
@@ -1270,6 +1668,189 @@ namespace SnipText
                 return;
             }
             Close(); // pencere kapanır, araç simge alanında bekler
+        }
+    }
+
+    // ------------------------------------------------------------------ Dil ekleme rehberi
+
+    // Başka bir dilde yazı okutmak isteyenlere Windows'un yazı tanıma paketini nasıl kuracaklarını anlatır.
+    // Program hiçbir şey kurmaz; yalnızca komutu hazırlar, kurulumu kullanıcı kendi yapar.
+    internal sealed class DilRehberi : Form
+    {
+        // Windows'un yazı tanıma paketi bulunan, en çok gerek duyulan diller.
+        private static readonly string[][] DILLER =
+        {
+            new string[] { "Rusça", "ru-RU" },
+            new string[] { "Japonca", "ja-JP" },
+            new string[] { "Korece", "ko-KR" },
+            new string[] { "Çince (Basitleştirilmiş)", "zh-CN" },
+            new string[] { "Çince (Geleneksel)", "zh-TW" },
+            new string[] { "Arapça", "ar-SA" },
+            new string[] { "Almanca", "de-DE" },
+            new string[] { "Fransızca", "fr-FR" },
+            new string[] { "İspanyolca", "es-ES" },
+            new string[] { "İtalyanca", "it-IT" },
+            new string[] { "Portekizce (Brezilya)", "pt-BR" },
+            new string[] { "Lehçe", "pl-PL" },
+            new string[] { "Felemenkçe", "nl-NL" },
+            new string[] { "Yunanca", "el-GR" },
+            new string[] { "İngilizce (ABD)", "en-US" }
+        };
+
+        private readonly ComboBox dilKutusu;
+        private readonly TextBox komut;
+        private readonly Button kopyala;
+
+        public DilRehberi(Icon ikon)
+        {
+            SuspendLayout();
+            List<Control> ogeler = new List<Control>();
+
+            Label baslik = new Label();
+            baslik.Text = "Başka bir dil nasıl eklenir?";
+            baslik.Font = new Font("Segoe UI", 12F, FontStyle.Bold);
+            baslik.AutoSize = true;
+            baslik.Location = new Point(18, 14);
+            ogeler.Add(baslik);
+
+            Label giris = new Label();
+            giris.Text =
+                "SnipText yazıyı Windows'un kendi yazı tanıma motoruyla okur. Windows her dil için ayrı, ücretsiz bir paket kullanır. " +
+                "Bir dilin paketi kurulu değilse o dildeki yazı doğru okunamaz; çevirisi de yanlış çıkar.\r\n\r\n" +
+                "Latin harfli diller (Almanca, Fransızca, İspanyolca gibi) İngilizce paketiyle de okunur ama aksanlı harflerde hata olabilir. " +
+                "Rusça, Japonca, Arapça gibi farklı alfabeler için o dilin paketi şarttır.";
+            giris.Location = new Point(20, 46);
+            giris.Size = new Size(500, 118);
+            ogeler.Add(giris);
+
+            StringBuilder kurulu = new StringBuilder();
+            foreach (KeyValuePair<string, string> d in MetinOkuyucu.KuruluDiller())
+            {
+                if (kurulu.Length > 0) kurulu.Append(", ");
+                kurulu.Append(d.Value);
+            }
+            Label kuruluYazi = new Label();
+            kuruluYazi.Text = "Şu an kurulu diller: " + (kurulu.Length > 0 ? kurulu.ToString() : "hiçbiri");
+            kuruluYazi.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            kuruluYazi.Location = new Point(20, 168);
+            kuruluYazi.Size = new Size(500, 34);
+            ogeler.Add(kuruluYazi);
+
+            Label adim1 = new Label();
+            adim1.Text = "1. Eklemek istediğin dili seç:";
+            adim1.AutoSize = true;
+            adim1.Location = new Point(20, 211);
+            ogeler.Add(adim1);
+
+            dilKutusu = new ComboBox();
+            dilKutusu.DropDownStyle = ComboBoxStyle.DropDownList;
+            dilKutusu.Location = new Point(196, 207);
+            dilKutusu.Size = new Size(200, 23);
+            dilKutusu.TabIndex = 0;
+            foreach (string[] d in DILLER) dilKutusu.Items.Add(new DilOgesi(d[1], d[0]));
+            dilKutusu.SelectedIndexChanged += delegate { KomutuYaz(); };
+            ogeler.Add(dilKutusu);
+
+            Label adim2 = new Label();
+            adim2.Text = "2. Bu komutu kopyala:";
+            adim2.AutoSize = true;
+            adim2.Location = new Point(20, 240);
+            ogeler.Add(adim2);
+
+            komut = new TextBox();
+            komut.Multiline = true;
+            komut.ReadOnly = true;
+            komut.Font = new Font("Consolas", 9F);
+            komut.BackColor = SystemColors.Window;
+            komut.Location = new Point(20, 260);
+            komut.Size = new Size(500, 40);
+            komut.TabIndex = 1;
+            ogeler.Add(komut);
+
+            kopyala = new Button();
+            kopyala.Text = "Komutu kopyala";
+            kopyala.Location = new Point(20, 306);
+            kopyala.Size = new Size(130, 28);
+            kopyala.TabIndex = 2;
+            kopyala.Click += delegate { Kopyala(); };
+            ogeler.Add(kopyala);
+
+            Label adimlar = new Label();
+            adimlar.Text =
+                "3. Başlat düğmesine sağ tıkla; \"Terminal (Yönetici)\" ya da \"Windows PowerShell (Yönetici)\" seç.\r\n" +
+                "4. Açılan pencereye Ctrl+V ile yapıştır, Enter'a bas. Bitince \"Online : True\" yazar " +
+                "(internet gerekir, yaklaşık bir dakika sürer).\r\n" +
+                "5. SnipText'i kapatıp yeniden aç. Yeni dil \"Çevrilecek yazının dili\" listesinde görünür; oradan seç.\r\n\r\n" +
+                "Not: Windows Ayarlar > Zaman ve dil > Dil ve bölge bölümünden dili eklemek de çoğu zaman bu paketi kurar. " +
+                "Dil listede görünmezse yukarıdaki komutu kullan.";
+            adimlar.Location = new Point(20, 344);
+            adimlar.Size = new Size(500, 152);
+            ogeler.Add(adimlar);
+
+            Button ayarlar = new Button();
+            ayarlar.Text = "Windows dil ayarlarını aç";
+            ayarlar.Location = new Point(20, 504);
+            ayarlar.Size = new Size(170, 28);
+            ayarlar.TabIndex = 3;
+            ayarlar.Click += delegate
+            {
+                try { System.Diagnostics.Process.Start("ms-settings:regionlanguage"); }
+                catch (Exception ex) { Gunluk.Yaz(ex); }
+            };
+            ogeler.Add(ayarlar);
+
+            Button kapat = new Button();
+            kapat.Text = "Kapat";
+            kapat.Location = new Point(432, 504);
+            kapat.Size = new Size(88, 28);
+            kapat.TabIndex = 4;
+            kapat.Click += delegate { Close(); };
+            ogeler.Add(kapat);
+
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(540, 546);
+            Font = new Font("Segoe UI", 9F);
+            foreach (Control c in ogeler) Controls.Add(c);
+
+            Text = "SnipText - dil ekleme rehberi";
+            Icon = ikon;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            CancelButton = kapat;
+
+            ResumeLayout(false);
+            PerformLayout();
+
+            dilKutusu.SelectedIndex = 0;
+            ActiveControl = dilKutusu;
+        }
+
+        // Microsoft'un belgelediği yol: dilin yazı tanıma paketini bulup kurar (yönetici PowerShell'de çalıştırılır).
+        private void KomutuYaz()
+        {
+            DilOgesi d = dilKutusu.SelectedItem as DilOgesi;
+            if (d == null) return;
+            komut.Text = "Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*" + d.Etiket +
+                         "*' } | Add-WindowsCapability -Online";
+            kopyala.Text = "Komutu kopyala";
+        }
+
+        private void Kopyala()
+        {
+            try
+            {
+                Clipboard.SetDataObject(komut.Text, true, 10, 100);
+                kopyala.Text = "Kopyalandı";
+            }
+            catch (Exception ex)
+            {
+                Gunluk.Yaz(ex);
+                kopyala.Text = "Kopyalanamadı";
+            }
         }
     }
 
@@ -1434,16 +2015,20 @@ namespace SnipText
 
         // Arka plan (MTA) iş parçacığından çağrılmalıdır. OCR motorları her seferinde kurulur
         // (1 ms'den kısa sürer) ve iş bitince bırakılır; boşta bellekte bir şey tutulmaz.
-        public static string Oku(Bitmap resim, string dil)
+        public static string Oku(Bitmap resim, string dil, bool paragraf)
         {
-            lock (kilit) { return OkuIc(resim, dil); }
+            lock (kilit) { return OkuIc(resim, dil, paragraf); }
         }
 
-        private static string OkuIc(Bitmap resim, string dil)
+        private static string OkuIc(Bitmap resim, string dil, bool paragraf)
         {
             OcrEngine ana, ingilizce;
             MotorlariSec(dil, out ana, out ingilizce);
             if (ana == null) throw new InvalidOperationException("Windows OCR motoru oluşturulamadı (dil paketi yok).");
+
+            // Japonca ve Çincede kelimeler arasında boşluk olmaz; motor ise her harfi ayrı kelime sayar.
+            string anaDil = ana.RecognizerLanguage.LanguageTag.ToLowerInvariant();
+            bool bosluksuz = anaDil.StartsWith("ja") || anaDil.StartsWith("zh");
 
             int enBuyuk = (int)OcrEngine.MaxImageDimension;
 
@@ -1483,11 +2068,52 @@ namespace SnipText
                 // Otomatik kipte teknik satırlar (adres, kod, dosya yolu) için İngilizce motora da sor.
                 if (ingilizce != null && KelimeSayisi(sonuc) > 0)
                 {
-                    return Birlestir(sonuc, Tani(ingilizce, hazir));
+                    return Birlestir(sonuc, Tani(ingilizce, hazir), paragraf, bosluksuz);
                 }
-                return Birlestir(sonuc, null);
+                return Birlestir(sonuc, null, paragraf, bosluksuz);
             }
             finally { hazir.Dispose(); }
+        }
+
+        // Windows'ta kurulu yazı tanıma dilleri: (dil etiketi, görünen ad). Okunamazsa boş liste döner.
+        public static List<KeyValuePair<string, string>> KuruluDiller()
+        {
+            List<KeyValuePair<string, string>> liste = new List<KeyValuePair<string, string>>();
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    foreach (Windows.Globalization.Language l in OcrEngine.AvailableRecognizerLanguages)
+                    {
+                        liste.Add(new KeyValuePair<string, string>(l.LanguageTag, l.DisplayName));
+                    }
+                }
+                catch (Exception ex) { Gunluk.Yaz(ex); }
+            });
+            t.IsBackground = true;
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+            t.Join();
+            return liste;
+        }
+
+        // Satırdaki kelimeleri boşluksuz birleştirir (Japonca, Çince). Latin harfli kelimelerle sayılar
+        // ("Windows 11" gibi) arasındaki boşluk korunur.
+        private static string Bitistir(OcrLine satir)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (OcrWord w in satir.Words)
+            {
+                string k = (w.Text ?? "").Trim();
+                if (k.Length == 0) continue;
+                if (sb.Length > 0)
+                {
+                    char once = sb[sb.Length - 1];
+                    if (once < 128 && k[0] < 128 && char.IsLetterOrDigit(once) && char.IsLetterOrDigit(k[0])) sb.Append(' ');
+                }
+                sb.Append(k);
+            }
+            return sb.ToString();
         }
 
         // ---- motor seçimi
@@ -1666,13 +2292,19 @@ namespace SnipText
         // Ana dilin sonucunu satır satır yazar. Bir satırda Türkçe'ye özgü harf (ç, ğ, ı, ö, ş, ü...) yoksa
         // o satır büyük olasılıkla İngilizce ya da tekniktir (adres, kod, dosya yolu); orada İngilizce
         // motorun okuduğu hali daha isabetli olduğu için o kullanılır.
-        private static string Birlestir(OcrResult ana, OcrResult ingilizce)
+        // paragraf = true ise bir cümlenin alt satıra taşan parçaları tek satırda birleştirilir;
+        // böylece çeviri cümleyi yarım yarım değil bütün olarak görür.
+        // bosluksuz = true ise (Japonca, Çince) harfler arasına boşluk konmaz.
+        private static string Birlestir(OcrResult ana, OcrResult ingilizce, bool paragraf, bool bosluksuz)
         {
             if (ana == null) return "";
-            StringBuilder sb = new StringBuilder();
+            List<string> yazilar = new List<string>();
+            List<Kutu> kutular = new List<Kutu>();
+            List<double> ilkKelime = new List<double>(); // satırın ilk kelimesinin genişliği
+            List<int> kelime = new List<int>();          // satırdaki kelime sayısı
             foreach (OcrLine satir in ana.Lines)
             {
-                string t = (satir.Text ?? "").Trim();
+                string t = bosluksuz ? Bitistir(satir) : (satir.Text ?? "").Trim();
                 if (t.Length == 0) continue;
 
                 if (ingilizce != null && !AsciiDisiHarfVar(t))
@@ -1681,10 +2313,73 @@ namespace SnipText
                     if (e != null) t = e;
                 }
 
-                if (sb.Length > 0) sb.Append("\r\n");
-                sb.Append(t);
+                Kutu k;
+                if (!KutuBul(satir, out k)) k = new Kutu();
+                double ilk = 0;
+                int n = 0;
+                foreach (OcrWord w in satir.Words)
+                {
+                    if (n == 0) ilk = w.BoundingRect.Width;
+                    n++;
+                }
+                yazilar.Add(t);
+                kutular.Add(k);
+                ilkKelime.Add(ilk);
+                kelime.Add(n);
+            }
+
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < yazilar.Count; i++)
+            {
+                if (i > 0) sb.Append(paragraf && Devami(yazilar, kutular, ilkKelime, kelime, i) ? (bosluksuz ? "" : " ") : "\r\n");
+                sb.Append(yazilar[i]);
             }
             return sb.ToString();
+        }
+
+        // İki satır aynı yazı bloğunda alt alta mı (aynı boy, arada boş satır yok, aynı sütun)?
+        private static bool Bitisik(Kutu a, Kutu b)
+        {
+            double ha = a.Alt - a.Ust, hb = b.Alt - b.Ust;
+            if (ha <= 0 || hb <= 0) return false;
+            double h = Math.Max(ha, hb);
+            if (h > 1.7 * Math.Min(ha, hb)) return false;             // farklı boyda yazı (başlık + metin gibi)
+            double bosluk = b.Ust - a.Alt;
+            if (bosluk < -0.3 * h || bosluk > 1.0 * h) return false;  // alt alta değil ya da arada boşluk var
+            return Math.Min(a.Sag, b.Sag) - Math.Max(a.Sol, b.Sol) > 0; // yatayda örtüşüyor (aynı sütun)
+        }
+
+        // i. satır, bir önceki satırdaki cümlenin alt satıra taşmış devamı mı?
+        private static bool Devami(List<string> yazilar, List<Kutu> kutular, List<double> ilkKelime, List<int> kelime, int i)
+        {
+            Kutu a = kutular[i - 1], b = kutular[i];
+            if (!Bitisik(a, b)) return false;
+
+            string once = yazilar[i - 1], sonra = yazilar[i];
+            char son = once[once.Length - 1];
+            if (son == ':') return false; // "Şunları yap:" gibi bir giriş satırı; ardından gelen ayrı kalır
+
+            char bas = sonra[0];
+            if ("•·-–—*▪■►>".IndexOf(bas) >= 0) return false;         // madde işareti: yeni madde
+            int r = 0;
+            while (r < sonra.Length && char.IsDigit(sonra[r])) r++;
+            if (r > 0 && r < sonra.Length && (sonra[r] == '.' || sonra[r] == ')') &&
+                (r + 1 >= sonra.Length || sonra[r + 1] == ' ')) return false; // "1." "2)" gibi numaralı madde
+
+            // Bloğun sağ kenarı: alt alta bitişik satırların en sağa uzananı.
+            int ilkSatir = i - 1, sonSatir = i;
+            while (ilkSatir > 0 && Bitisik(kutular[ilkSatir - 1], kutular[ilkSatir])) ilkSatir--;
+            while (sonSatir < kutular.Count - 1 && Bitisik(kutular[sonSatir], kutular[sonSatir + 1])) sonSatir++;
+            double sagKenar = a.Sag;
+            for (int j = ilkSatir; j <= sonSatir; j++) sagKenar = Math.Max(sagKenar, kutular[j].Sag);
+
+            // Bu satırın ilk kelimesi önceki satırın sonuna sığıyor idiyse satır bilerek bölünmüştür (liste, menü).
+            double h = Math.Max(a.Alt - a.Ust, b.Alt - b.Ust);
+            if (ilkKelime[i] + 0.3 * h <= sagKenar - a.Sag) return false;
+
+            // Alt satır küçük harfle başlıyorsa cümle sürüyordur. Büyük harfle başlıyorsa ancak üst satır
+            // uzunsa (en az 5 kelime) birleştirilir; kısa satırlar (menü, düğme adları) ayrı kalır.
+            return char.IsLower(bas) || kelime[i - 1] >= 5;
         }
 
         private static string IngilizceKarsiligi(OcrLine satir, OcrResult ingilizce)
@@ -1737,6 +2432,523 @@ namespace SnipText
             // İngilizce motor satırın bir kısmını atladıysa (belirgin biçimde kısaysa) ana dili koru.
             if (DoluKarakter(sonuc) * 10 < DoluKarakter(satir.Text ?? "") * 9) return null;
             return sonuc;
+        }
+    }
+
+    // ------------------------------------------------------------------ Çeviri
+
+    // Google'ın anahtar gerektirmeyen çeviri ucunu kullanır. Seçilen yazı çeviri için bu adrese gönderilir.
+    // Başka bir hizmete geçmek gerekirse yalnızca bu sınıf değişir.
+    internal static class Cevirmen
+    {
+        private const string ADRES = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=";
+        private const int PARCA = 4000; // tek istekte gönderilen en çok karakter (uzun yazı parçalara bölünür)
+        private const int SURE = 6000;  // ms: bu sürede yanıt gelmezse vazgeçilir
+        private static int isiniyor;
+
+        static Cevirmen()
+        {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            ServicePointManager.Expect100Continue = false; // sunucudan onay beklemeden gönder (gecikmeyi önler)
+            ServicePointManager.UseNagleAlgorithm = false;
+        }
+
+        // ayarlar.ini'deki hedef dili denetler; geçersizse Türkçe.
+        public static string DilKodu(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length < 2 || s.Length > 8) return "tr";
+            foreach (char c in s)
+            {
+                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-')) return "tr";
+            }
+            return s;
+        }
+
+        // Bağlantıyı önceden kurar (alan seçilirken çağrılır); böylece asıl çeviri beklemeden gider.
+        public static void Isit(string hedef)
+        {
+            if (Interlocked.CompareExchange(ref isiniyor, 1, 0) != 0) return;
+            Thread t = new Thread(delegate()
+            {
+                try { Iste(hedef, "a"); }
+                catch { }
+                finally { Interlocked.Exchange(ref isiniyor, 0); }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        // Yazıyı hedef dile çevirir. Hata olursa WebException (ağ) ya da başka bir istisna fırlatır.
+        public static string Cevir(string metin, string hedef, out string kaynakDil)
+        {
+            kaynakDil = null;
+            metin = metin.Replace("\r\n", "\n").Replace('\r', '\n');
+            StringBuilder sb = new StringBuilder();
+            int i = 0;
+            while (i < metin.Length)
+            {
+                int uzunluk = metin.Length - i;
+                string ayirici = "";
+                int atla = 0;
+                if (uzunluk > PARCA)
+                {
+                    // Uzun yazı: satır sonundan, olmazsa boşluktan böl.
+                    uzunluk = PARCA;
+                    int kes = metin.LastIndexOf('\n', i + PARCA - 1, PARCA);
+                    if (kes <= i) kes = metin.LastIndexOf(' ', i + PARCA - 1, PARCA);
+                    if (kes > i)
+                    {
+                        uzunluk = kes - i;
+                        ayirici = metin[kes].ToString();
+                        atla = 1;
+                    }
+                    else if (char.IsHighSurrogate(metin[i + uzunluk - 1])) uzunluk--;
+                }
+                string parca = metin.Substring(i, uzunluk);
+                i += uzunluk + atla;
+
+                string dil;
+                sb.Append(ParcaCevir(parca, hedef, out dil));
+                if (kaynakDil == null) kaynakDil = dil;
+                if (i < metin.Length) sb.Append(ayirici);
+            }
+            string sonuc = sb.ToString().Trim();
+            return sonuc.Length == 0 ? metin : sonuc;
+        }
+
+        public static string HataYazisi(WebException ex)
+        {
+            HttpWebResponse y = ex.Response as HttpWebResponse;
+            if (y != null)
+                return "Çeviri hizmeti isteği kabul etmedi (kod " + (int)y.StatusCode + "). Biraz sonra yeniden dene.";
+            if (ex.Status == WebExceptionStatus.Timeout)
+                return "Çeviri hizmeti zamanında yanıt vermedi. İnternet yavaş olabilir; yeniden dene.";
+            return "Çeviri yapılamadı: internet bağlantısı kurulamadı.";
+        }
+
+        private static string ParcaCevir(string parca, string hedef, out string kaynakDil)
+        {
+            kaynakDil = null;
+            if (parca.Trim().Length == 0) return parca;
+
+            string yanit;
+            try { yanit = Iste(hedef, parca); }
+            catch (WebException ex)
+            {
+                // Açık tutulan bağlantıyı karşı taraf kapatmış olabilir: yeni bağlantıyla bir kez daha dene.
+                if (ex.Status != WebExceptionStatus.KeepAliveFailure && ex.Status != WebExceptionStatus.ConnectionClosed &&
+                    ex.Status != WebExceptionStatus.ReceiveFailure && ex.Status != WebExceptionStatus.SendFailure) throw;
+                yanit = Iste(hedef, parca);
+            }
+
+            // Yanıt biçimi: [ [ ["çeviri","asıl",...], ... ], null, "kaynak dil", ... ]
+            List<object> kok = Json.Coz(yanit) as List<object>;
+            if (kok == null || kok.Count == 0) throw new FormatException("Çeviri yanıtı beklenen biçimde değil.");
+            StringBuilder sb = new StringBuilder();
+            List<object> parcalar = kok[0] as List<object>;
+            if (parcalar != null)
+            {
+                foreach (object o in parcalar)
+                {
+                    List<object> p = o as List<object>;
+                    if (p != null && p.Count > 0 && p[0] is string) sb.Append((string)p[0]);
+                }
+            }
+            if (kok.Count > 2 && kok[2] is string) kaynakDil = (string)kok[2];
+            return sb.ToString();
+        }
+
+        private static string Iste(string hedef, string metin)
+        {
+            byte[] govde = Encoding.ASCII.GetBytes("q=" + Uri.EscapeDataString(metin));
+            HttpWebRequest istek = (HttpWebRequest)WebRequest.Create(ADRES + hedef);
+            istek.Method = "POST";
+            istek.ContentType = "application/x-www-form-urlencoded";
+            istek.UserAgent = "Mozilla/5.0";
+            istek.KeepAlive = true;
+            istek.Timeout = SURE;
+            istek.ReadWriteTimeout = SURE;
+            istek.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            istek.ContentLength = govde.Length;
+
+            // İsteğin kendi süre sınırı bağlantı kurma aşamasını kapsamıyor (ağ yanıt vermezse çok uzun bekleyebiliyor).
+            // Bu yüzden istek ayrı bir iş parçacığında yapılır ve süre dolunca kesin olarak bırakılır.
+            string sonuc = null;
+            Exception hata = null;
+            Thread t = new Thread(delegate()
+            {
+                try { sonuc = Gonder(istek, govde); }
+                catch (Exception ex) { hata = ex; }
+            });
+            t.IsBackground = true;
+            t.Start();
+            if (!t.Join(SURE))
+            {
+                try { istek.Abort(); } catch { }
+                throw new WebException("Çeviri isteği zamanında yanıtlanmadı.", WebExceptionStatus.Timeout);
+            }
+            if (hata != null) throw hata;
+            return sonuc;
+        }
+
+        private static string Gonder(HttpWebRequest istek, byte[] govde)
+        {
+            using (Stream s = istek.GetRequestStream())
+            {
+                s.Write(govde, 0, govde.Length);
+            }
+            using (HttpWebResponse yanit = (HttpWebResponse)istek.GetResponse())
+            using (StreamReader okur = new StreamReader(yanit.GetResponseStream(), Encoding.UTF8))
+            {
+                return okur.ReadToEnd();
+            }
+        }
+    }
+
+    // Çeviri yanıtını çözmek için küçük bir JSON okuyucu (ek kitaplık yüklenmesin diye).
+    // Diziler List<object>, yazılar string olarak döner; sayılar yazı olarak bırakılır; nesneler atlanır (null).
+    internal sealed class Json
+    {
+        private readonly string s;
+        private int i;
+
+        private Json(string yazi) { s = yazi; }
+
+        public static object Coz(string yazi)
+        {
+            return new Json(yazi ?? "").Deger();
+        }
+
+        private void Bosluk()
+        {
+            while (i < s.Length && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
+        }
+
+        private object Deger()
+        {
+            Bosluk();
+            if (i >= s.Length) throw new FormatException("JSON erken bitti.");
+            char c = s[i];
+            if (c == '[')
+            {
+                i++;
+                List<object> liste = new List<object>();
+                Bosluk();
+                if (i < s.Length && s[i] == ']') { i++; return liste; }
+                while (true)
+                {
+                    liste.Add(Deger());
+                    Bosluk();
+                    if (i >= s.Length) throw new FormatException("JSON erken bitti.");
+                    if (s[i] == ',') { i++; continue; }
+                    if (s[i] == ']') { i++; return liste; }
+                    throw new FormatException("JSON dizisi bozuk.");
+                }
+            }
+            if (c == '{')
+            {
+                i++;
+                Bosluk();
+                if (i < s.Length && s[i] == '}') { i++; return null; }
+                while (true)
+                {
+                    Bosluk();
+                    Yazi();
+                    Bosluk();
+                    if (i >= s.Length || s[i] != ':') throw new FormatException("JSON nesnesi bozuk.");
+                    i++;
+                    Deger();
+                    Bosluk();
+                    if (i >= s.Length) throw new FormatException("JSON erken bitti.");
+                    if (s[i] == ',') { i++; continue; }
+                    if (s[i] == '}') { i++; return null; }
+                    throw new FormatException("JSON nesnesi bozuk.");
+                }
+            }
+            if (c == '"') return Yazi();
+
+            int bas = i;
+            while (i < s.Length && ",]} \t\r\n".IndexOf(s[i]) < 0) i++;
+            if (i == bas) throw new FormatException("JSON değeri bozuk.");
+            string t = s.Substring(bas, i - bas);
+            if (t == "null") return null;
+            if (t == "true") return true;
+            if (t == "false") return false;
+            return t;
+        }
+
+        private string Yazi()
+        {
+            if (i >= s.Length || s[i] != '"') throw new FormatException("JSON yazısı bekleniyordu.");
+            i++;
+            StringBuilder sb = new StringBuilder();
+            while (true)
+            {
+                if (i >= s.Length) throw new FormatException("JSON yazısı kapanmadı.");
+                char c = s[i++];
+                if (c == '"') return sb.ToString();
+                if (c != '\\') { sb.Append(c); continue; }
+                if (i >= s.Length) throw new FormatException("JSON yazısı kapanmadı.");
+                char k = s[i++];
+                switch (k)
+                {
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case 'u':
+                        if (i + 4 > s.Length) throw new FormatException("JSON kaçış dizisi bozuk.");
+                        sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16));
+                        i += 4;
+                        break;
+                    default: sb.Append(k); break; // \" \\ \/
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Çevirinin gösterildiği kutu
+
+    // Seçilen alanın hemen altında (sığmazsa üstünde) açılır. Esc, kutuya tıklama ya da başka bir yere
+    // tıklama kapatır; Ctrl+C çeviriyi panoya kopyalar; uzun yazıda fare tekerleği kaydırır.
+    internal sealed class SonucKutusu : Form
+    {
+        private const int WM_DPICHANGED = 0x02E0;
+        private const TextFormatFlags BICIM = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl |
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping;
+        private const TextFormatFlags TEK_SATIR = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+        private static readonly Color ZEMIN = Color.FromArgb(32, 33, 36);
+        private static readonly Color YAZI = Color.FromArgb(238, 238, 238);
+        private static readonly Color UYARI = Color.FromArgb(255, 196, 128);
+        private static readonly Color SOLUK = Color.FromArgb(150, 152, 157);
+        private static readonly Color CERCEVE = Color.FromArgb(60, 160, 255);
+
+        public readonly bool Bekliyor; // "Çevriliyor" kutusu mu
+
+        private readonly string metin;
+        private readonly string altYazi;
+        private readonly bool hata;
+        private readonly Font yaziTipi;
+        private readonly Font kucukTip;
+        private readonly int dolgu;
+        private readonly int icerikGenislik;
+        private readonly int icerikYukseklik;
+        private readonly int gorunen;   // yazı alanının ekranda görünen yüksekliği
+        private readonly int altSerit;  // alttaki ipucu satırının yüksekliği (yoksa 0)
+        private readonly bool yuvarlak;
+        private string ipucu;
+        private int kaydirma;
+        private bool kapandi;
+
+        public SonucKutusu(string yazi, Rectangle secim, bool hataMi, bool bekliyor, string alt)
+        {
+            metin = (yazi ?? "").Replace("\r\n", "\n");
+            hata = hataMi;
+            Bekliyor = bekliyor;
+            altYazi = alt;
+
+            Rectangle alan = Screen.FromRectangle(secim).WorkingArea;
+            double olcek = Native.EkranOlcegi(secim);
+            int kenar = (int)Math.Round(8 * olcek);  // seçimle ve ekran kenarıyla aradaki boşluk
+            dolgu = (int)Math.Round(14 * olcek);
+
+            yaziTipi = new Font("Segoe UI", (float)(15 * olcek), FontStyle.Regular, GraphicsUnit.Pixel);
+            kucukTip = new Font("Segoe UI", (float)(12 * olcek), FontStyle.Regular, GraphicsUnit.Pixel);
+            bool ipucuVar = !bekliyor && !hataMi;
+            altSerit = ipucuVar ? kucukTip.Height + (int)Math.Round(10 * olcek) : 0;
+            int altBosluk = ipucuVar ? (int)Math.Round(10 * olcek) : dolgu;
+            ipucu = "Esc: kapat   ·   Ctrl+C: kopyala";
+
+            // Genişlik: yazı kısaysa kutu da dar olur; uzunsa okunaklı bir satır boyunda alt satıra sarılır.
+            int enCok = Math.Min(Math.Max(secim.Width, (int)(460 * olcek)), (int)(760 * olcek));
+            enCok = Math.Max(60, Math.Min(enCok, alan.Width - 2 * kenar) - 2 * dolgu);
+            int enAz = Math.Min(enCok, (int)((ipucuVar ? 250 : 110) * olcek));
+            Size dogal = TextRenderer.MeasureText(metin, yaziTipi, new Size(int.MaxValue, int.MaxValue), TEK_SATIR);
+            icerikGenislik = Math.Max(enAz, Math.Min(enCok, dogal.Width + 1));
+            icerikYukseklik = Math.Max(yaziTipi.Height,
+                TextRenderer.MeasureText(metin, yaziTipi, new Size(icerikGenislik, int.MaxValue), BICIM).Height);
+
+            // Yükseklik: ekrana sığmayacak kadar uzunsa kutu ekran boyunda kalır, yazı tekerlekle kaydırılır.
+            int enYuksek = alan.Height - 2 * kenar - dolgu - altSerit - altBosluk;
+            gorunen = Math.Max(yaziTipi.Height, Math.Min(icerikYukseklik, enYuksek));
+            if (icerikYukseklik > gorunen) ipucu += "   ·   Tekerlek: kaydır";
+
+            int genislik = icerikGenislik + 2 * dolgu;
+            int yukseklik = dolgu + gorunen + altSerit + altBosluk;
+
+            int x = Math.Max(alan.Left + kenar, Math.Min(secim.Left, alan.Right - kenar - genislik));
+            int y = secim.Bottom + kenar;                       // önce seçimin altı
+            if (y + yukseklik > alan.Bottom - kenar)
+            {
+                int ust = secim.Top - kenar - yukseklik;        // sığmıyorsa seçimin üstü
+                if (ust >= alan.Top + kenar) y = ust;
+                else y = Math.Max(alan.Top + kenar, alan.Bottom - kenar - yukseklik); // o da olmuyorsa ekrana sığdır
+            }
+
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            TopMost = true;
+            KeyPreview = true;
+            BackColor = ZEMIN;
+            Text = "SnipText";
+            AccessibleName = metin; // ekran okuyucular çeviriyi okuyabilsin
+            Bounds = new Rectangle(x, y, genislik, yukseklik);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
+
+            // Windows 11: yuvarlak köşe + renkli ince çerçeve. Eski Windows'ta çerçeveyi kendimiz çizeriz.
+            yuvarlak = Native.KoseleriYuvarla(Handle, CERCEVE.R | (CERCEVE.G << 8) | (CERCEVE.B << 16));
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x00000080;   // WS_EX_TOOLWINDOW: Alt+Tab listesinde görünmesin
+                cp.ClassStyle |= 0x00020000; // CS_DROPSHADOW: hafif gölge
+                return cp;
+            }
+        }
+
+        public void Goster()
+        {
+            Show();
+            Activate();
+            Native.SetForegroundWindow(Handle);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_DPICHANGED) return; // boyutumuzu Windows değiştirmesin
+            base.WndProc(ref m);
+        }
+
+        private void Kapan()
+        {
+            if (kapandi) return;
+            kapandi = true;
+            BeginInvoke(new MethodInvoker(delegate { if (!IsDisposed) Close(); }));
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            kapandi = true;
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            Kapan(); // başka bir yere tıklandı
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            Kapan();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            Kaydir(-(e.Delta * 3 * yaziTipi.Height) / 120);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { Kapan(); return true; }
+            if (keyData == (Keys.Control | Keys.C))
+            {
+                if (!Bekliyor && !hata) Kopyala();
+                return true;
+            }
+            if (keyData == Keys.Down) { Kaydir(yaziTipi.Height); return true; }
+            if (keyData == Keys.Up) { Kaydir(-yaziTipi.Height); return true; }
+            if (keyData == Keys.PageDown) { Kaydir(gorunen - yaziTipi.Height); return true; }
+            if (keyData == Keys.PageUp) { Kaydir(-(gorunen - yaziTipi.Height)); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void Kopyala()
+        {
+            try
+            {
+                Clipboard.SetDataObject(metin.Replace("\n", "\r\n"), true, 10, 100);
+                ipucu = "Kopyalandı";
+            }
+            catch (Exception ex)
+            {
+                Gunluk.Yaz(ex);
+                ipucu = "Kopyalanamadı";
+            }
+            Invalidate();
+        }
+
+        private void Kaydir(int fark)
+        {
+            int yeni = Math.Max(0, Math.Min(kaydirma + fark, Math.Max(0, icerikYukseklik - gorunen)));
+            if (yeni == kaydirma) return;
+            kaydirma = yeni;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(ZEMIN);
+
+            g.SetClip(new Rectangle(dolgu, dolgu, icerikGenislik, gorunen));
+            TextRenderer.DrawText(g, metin, yaziTipi,
+                new Rectangle(dolgu, dolgu - kaydirma, icerikGenislik, icerikYukseklik + yaziTipi.Height),
+                hata ? UYARI : (Bekliyor ? SOLUK : YAZI), ZEMIN, BICIM);
+            g.ResetClip();
+
+            if (icerikYukseklik > gorunen) // kaydırma izi
+            {
+                int izBoy = Math.Max(12, (int)((long)gorunen * gorunen / icerikYukseklik));
+                int izYer = dolgu + (int)((long)kaydirma * (gorunen - izBoy) / (icerikYukseklik - gorunen));
+                using (SolidBrush f = new SolidBrush(Color.FromArgb(95, 97, 103)))
+                {
+                    g.FillRectangle(f, ClientSize.Width - dolgu / 2 - 1, izYer, 3, izBoy);
+                }
+            }
+
+            if (altSerit > 0)
+            {
+                int y = dolgu + gorunen + altSerit - kucukTip.Height;
+                TextRenderer.DrawText(g, ipucu, kucukTip, new Point(dolgu, y), SOLUK, ZEMIN, TEK_SATIR);
+                if (altYazi != null)
+                {
+                    int ipucuEn = TextRenderer.MeasureText(ipucu, kucukTip, Size.Empty, TEK_SATIR).Width;
+                    int altEn = TextRenderer.MeasureText(altYazi, kucukTip, Size.Empty, TEK_SATIR).Width;
+                    if (ipucuEn + altEn + dolgu <= icerikGenislik) // sığıyorsa sağ alta dil bilgisini yaz (EN → TR)
+                        TextRenderer.DrawText(g, altYazi, kucukTip, new Point(dolgu + icerikGenislik - altEn, y), SOLUK, ZEMIN, TEK_SATIR);
+                }
+            }
+
+            if (!yuvarlak)
+            {
+                using (Pen p = new Pen(CERCEVE))
+                {
+                    g.DrawRectangle(p, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+                }
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                yaziTipi.Dispose();
+                kucukTip.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

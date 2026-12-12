@@ -1,28 +1,45 @@
 # SnipText
 
-Select an area of your screen and the text inside it lands in your clipboard. Press a hotkey, drag a rectangle, paste. No window, no notification.
+Select an area of your screen and either copy the text inside it or see its Turkish translation. One small program, two hotkeys.
 
 *Türkçe açıklama aşağıda.*
 
 ## What it does
 
-- Press your hotkey: the screen freezes and dims.
-- Drag a rectangle over any text (a web page, an image, a video frame, an error dialog).
-- Release the mouse: the overlay closes at once and the recognized text is in your clipboard.
-- `Esc` or right click cancels. If no text is found, the clipboard is left untouched.
+**Copy.** Press the copy hotkey, drag a rectangle over any text (a web page, an image, a video frame, an error dialog) and release. The overlay closes at once and the text is in your clipboard. No window, no notification.
+
+**Translate.** Press the translate hotkey and drag a rectangle over foreign-language text. The Turkish translation appears in a small box next to your selection. `Esc` or a click closes the box, `Ctrl+C` copies the translation.
+
+`Esc` or right click cancels a selection.
 
 ## Details
 
-- **Offline.** Uses the OCR engine built into Windows (`Windows.Media.Ocr`). Nothing is sent anywhere.
-- **Languages.** Reads with the OCR language of your Windows display language. If an English OCR engine is also installed, lines without accented letters (URLs, code, English text) are read with it.
-- **Any hotkey.** Click the hotkey box, then press what you want: a key combination, a single key, or a mouse button (middle and side buttons alone; left and right click together with Ctrl, Alt or Shift).
-- **Small.** One executable of about 40 KB. While waiting in the tray it holds about 4 MB of memory and uses no CPU (measured on the author's PC).
+- **Copying is offline.** Text is read with the OCR engine built into Windows (`Windows.Media.Ocr`).
+- **Translating needs internet.** The text you select is sent to Google's translation endpoint (the unofficial one that needs no key). Do not select passwords or private text. Google may limit or close this endpoint at any time.
+- **Fast.** About 0.1 to 0.25 seconds from releasing the mouse to the result (measured on the author's PC). The first translation after starting the program can take around a second.
+- **Any hotkey.** Click a hotkey box, then press what you want: a key combination, a single key, or a mouse button (middle and side buttons alone; left and right click together with Ctrl, Alt or Shift).
+- **Small.** One executable of about 70 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
 - **Tray icon.** Right click it for settings, start with Windows, and exit.
-- The interface is in Turkish.
+- The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it.
+
+## Reading other languages
+
+Windows reads each language with its own free OCR language pack. SnipText lists the installed ones under "Çevrilecek yazının dili" (language of the text to translate).
+
+- Latin-script languages (German, French, Spanish) can be read with the English pack, with occasional mistakes on accented letters.
+- Other scripts (Russian, Japanese, Arabic and so on) need their own pack.
+
+To add a pack, run this in Windows PowerShell as administrator (replace `ja-JP` with your language), then restart SnipText:
+
+```powershell
+Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*ja-JP*' } | Add-WindowsCapability -Online
+```
+
+The program has a step-by-step guide for this ("Başka dil ekle" in the settings window) that prepares the command for the language you pick. SnipText itself installs nothing.
 
 ## Requirements
 
-Windows 10 or 11 with .NET Framework 4.8 (both ship with it) and at least one OCR language installed (Settings > Time & language > Language & region).
+Windows 10 or 11 with .NET Framework 4.8 (both ship with it) and at least one OCR language installed.
 
 ## Build
 
@@ -37,26 +54,33 @@ This produces `SnipText.exe` next to the script. Settings are stored in `ayarlar
 ## Known limits
 
 - Very small technical strings can be misread: `0x` may come out as `Ox`, and backslashes in file paths may be read as `X` or dropped. Larger text is read correctly.
-- Multi-monitor selection is implemented but has only been tested on the primary monitor.
+- Selecting on a second monitor is implemented but has only been tested on the primary monitor.
+- Japanese and Chinese handling (joining characters without spaces) is implemented but has not been tested with those language packs installed.
 
 ---
 
 ## Türkçe
 
-Ekranda bir alan seç, içindeki yazı panoya kopyalansın. Kısayola bas, fareyle alanı seç, yapıştır. Pencere ya da bildirim çıkmaz.
+Ekranda bir alan seç; içindeki yazıyı ya kopyala ya da Türkçesini gör. Tek küçük program, iki kısayol.
 
 ### Nasıl kullanılır
 
 1. `SnipText.exe` dosyasını aç.
-2. Kısayol kutusuna tıkla, sonra kullanmak istediğin tuşa bas (klavye tuşu, tuş kombinasyonu ya da fare tuşu).
+2. İki kutu var: **Yazıyı kopyala** ve **Türkçeye çevir**. Kutuya tıkla, sonra kullanmak istediğin tuşa bas (klavye tuşu, tuş kombinasyonu ya da fare tuşu).
 3. **Uygula**, sonra **Başlat**. Pencere kapanır, araç saatin yanındaki simge alanında bekler.
-4. Kısayola bas, yazının olduğu alanı fareyle seç, bırak. Yazı panodadır; `Ctrl+V` ile yapıştır.
+4. Kopyalama kısayoluna basıp alanı seçersen yazı panoya kopyalanır; `Ctrl+V` ile yapıştır.
+5. Çeviri kısayoluna basıp alanı seçersen Türkçesi seçimin yanında küçük bir kutuda çıkar. `Esc` ya da tıklama kutuyu kapatır, `Ctrl+C` çeviriyi kopyalar.
 
-`Esc` ya da sağ tık seçimi iptal eder. Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seçenekleri çıkar. Araç çalışırken exe'yi yeniden açarsan ayar penceresi gelir.
+Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seçenekleri çıkar. Araç çalışırken exe'yi yeniden açarsan ayar penceresi gelir.
 
-### Özellikler
+### Bilmen gerekenler
 
-- İnternet gerekmez; Windows'un kendi yazı tanıma motorunu kullanır.
+- Kopyalama internetsiz çalışır. Çeviri için internet gerekir ve seçtiğin yazı Google'a gönderilir; şifre ya da özel yazı seçme.
 - Türkçe karakterleri (ç, ğ, ı, İ, ö, ş, ü) tanır.
-- Yaklaşık 40 KB'lık tek dosya; boşta yaklaşık 4 MB bellek kullanır.
-- Derlemek için hiçbir şey indirmek gerekmez: `build.ps1` Windows'un içindeki derleyiciyi kullanır.
+- Yaklaşık 70 KB'lık tek dosya; boşta yaklaşık 3 MB bellek kullanır.
+
+### Başka dildeki yazılar
+
+Windows her dili ayrı, ücretsiz bir yazı tanıma paketiyle okur. Almanca, Fransızca, İspanyolca gibi Latin harfli diller İngilizce paketiyle de okunur (aksanlı harflerde hata olabilir). Rusça, Japonca, Arapça gibi alfabeler için o dilin paketi gerekir.
+
+Ayar penceresindeki **Başka dil ekle** bağlantısı adım adım anlatır ve seçtiğin dil için komutu hazırlar. Kurulumu sen yaparsın; SnipText kendisi hiçbir şey kurmaz.
