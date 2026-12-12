@@ -1,7 +1,7 @@
 // SnipLingo
 // İki kısayol, tek program:
 //   Kopyala: kısayola bas -> ekranda bir alan seç -> o alandaki yazı sessizce panoya kopyalanır (internet gerekmez).
-//   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye çevrilip seçilen alanın tam üstünde bir kutuda gösterilir
+//   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye (Türkçeyse İngilizceye) çevrilip seçilen alanın tam üstünde bir kutuda gösterilir
 //            (okunan yazı çeviri için Google'ın çeviri hizmetine gönderilir; internet gerekir).
 // Yazıyı Windows'un kendi OCR motoru okur. Hiçbir şey kurulmaz.
 //
@@ -44,7 +44,7 @@ namespace SnipLingo
             // Arka plan çöp toplayıcısını kapat: fazladan iş parçacığı ve bellek harcamasın.
             System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Batch;
 
-            // Sınama kipi: SnipLingo.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil]
+            // Sınama kipi: SnipLingo.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil] [ters dil]
             if (args.Length >= 3 && args[0] == "--dosya")
             {
                 return DosyaKipi(args);
@@ -108,6 +108,7 @@ namespace SnipLingo
                 {
                     string dil = args.Length >= 4 ? args[3] : "en";
                     string hedef = args.Length >= 5 ? Cevirmen.DilKodu(args[4]) : "tr";
+                    string ters = args.Length >= 6 ? Cevirmen.DilKodu(args[5]) : null;
                     string metin;
                     System.Diagnostics.Stopwatch saat = System.Diagnostics.Stopwatch.StartNew();
                     using (Bitmap b = new Bitmap(args[1]))
@@ -116,11 +117,12 @@ namespace SnipLingo
                     }
                     long okuma = saat.ElapsedMilliseconds;
                     string kaynakDil = null, ceviri = "";
+                    string cevrilenDil = hedef;
                     saat.Restart();
-                    if (!string.IsNullOrEmpty(metin)) ceviri = Cevirmen.Cevir(metin, hedef, out kaynakDil);
+                    if (!string.IsNullOrEmpty(metin)) ceviri = Cevirmen.CevirIkiYonlu(metin, hedef, ters, out kaynakDil, out cevrilenDil);
                     long cevirme = saat.ElapsedMilliseconds;
                     File.WriteAllText(args[2],
-                        "KAYNAK (okuma " + okuma + " ms):\r\n" + metin + "\r\n\r\nCEVIRI (" + kaynakDil + " -> " + hedef +
+                        "KAYNAK (okuma " + okuma + " ms):\r\n" + metin + "\r\n\r\nCEVIRI (" + kaynakDil + " -> " + cevrilenDil +
                         ", " + cevirme + " ms):\r\n" + ceviri.Replace("\n", "\r\n") + "\r\n",
                         new UTF8Encoding(false));
                 }
@@ -505,6 +507,7 @@ namespace SnipLingo
         public string Dil = "otomatik";          // kopyalarken yazıyı okuyan motor
         public string CeviriDil = "en";          // çevrilecek yazıyı okuyan motor (kurulu bir okuma dili)
         public string Hedef = "tr";              // çevirinin yapılacağı dil
+        public string Ters = "en";               // seçilen yazı zaten hedef dildeyse (Türkçe) çevrileceği dil
         public string Kutu = "ustunde";          // çeviri kutusunun yeri: ustunde (seçimi örter) ya da altinda
 
         public bool KutuUstunde { get { return Kutu != "altinda"; } }
@@ -539,6 +542,7 @@ namespace SnipLingo
                         else if (ad == "dil") a.Dil = deger;
                         else if (ad == "ceviridil") a.CeviriDil = deger;
                         else if (ad == "hedef") a.Hedef = Cevirmen.DilKodu(deger);
+                        else if (ad == "ters") a.Ters = Cevirmen.DilKodu(deger);
                         else if (ad == "kutu") a.Kutu = deger.ToLowerInvariant() == "altinda" ? "altinda" : "ustunde";
                     }
                 }
@@ -566,6 +570,9 @@ namespace SnipLingo
                     ";\r\n" +
                     "; hedef: cevirinin yapilacagi dil.  tr = Turkce   en = Ingilizce   de = Almanca ...\r\n" +
                     "hedef=" + Hedef + "\r\n" +
+                    ";\r\n" +
+                    "; ters: sectigin yazi zaten hedef dildeyse (Turkce) cevrilecegi dil.  en = Ingilizce\r\n" +
+                    "ters=" + Ters + "\r\n" +
                     ";\r\n" +
                     "; kutu: ceviri kutusunun yeri.  ustunde = sectigin alanin tam ustune oturur   altinda = alanin altinda cikar\r\n" +
                     "kutu=" + Kutu + "\r\n",
@@ -953,6 +960,7 @@ namespace SnipLingo
         public string GecerliKisayol(int no) { return no == KOPYALA ? ayarlar.Kisayol : ayarlar.Ceviri; }
         public string CeviriDili { get { return ayarlar.CeviriDil; } }
         public string HedefDil { get { return ayarlar.Hedef; } }
+        public string TersDil { get { return ayarlar.Ters; } }
 
         // Kısayollar şu an kullanılabilir mi diye dener (kalıcı kayıt yapmaz). Uygunsa null döner.
         public string KisayollariDene(string[] yazilar)
@@ -1278,8 +1286,9 @@ namespace SnipLingo
             }
 
             Bitmap resim = kirpik;
-            string dil = ayarlar.CeviriDil;
+            string dil = MetinOkuyucu.CeviriOkumaDili(ayarlar.CeviriDil);
             string hedef = ayarlar.Hedef;
+            string ters = ayarlar.Ters;
             int no = sira;
             Rectangle kutuYeri = yer;
             Thread isci = new Thread(delegate()
@@ -1306,10 +1315,10 @@ namespace SnipLingo
                     {
                         try
                         {
-                            string kaynakDil;
-                            yazi = Cevirmen.Cevir(kaynak, hedef, out kaynakDil);
+                            string kaynakDil, cevrilenDil;
+                            yazi = Cevirmen.CevirIkiYonlu(kaynak, hedef, ters, out kaynakDil, out cevrilenDil);
                             if (!string.IsNullOrEmpty(kaynakDil))
-                                altYazi = kaynakDil.ToUpperInvariant() + " → " + hedef.ToUpperInvariant();
+                                altYazi = kaynakDil.ToUpperInvariant() + " → " + cevrilenDil.ToUpperInvariant();
                         }
                         catch (WebException ex)
                         {
@@ -1637,7 +1646,9 @@ namespace SnipLingo
                 int no = i;
                 Label ad = new Label();
                 if (i == AnaPencere.KOPYALA) ad.Text = "Yazıyı kopyala";
-                else ad.Text = string.Equals(hedef, "tr", StringComparison.OrdinalIgnoreCase) ? "Türkçeye çevir" : "Çevir (hedef dil: " + hedef + ")";
+                else if (string.Equals(hedef, "tr", StringComparison.OrdinalIgnoreCase) && string.Equals(ana.TersDil, "en", StringComparison.OrdinalIgnoreCase))
+                    ad.Text = "Çevir (yabancı yazı → Türkçe, Türkçe yazı → İngilizce)";
+                else ad.Text = "Çevir (hedef dil: " + hedef + ", yazı o dildeyse: " + ana.TersDil + ")";
                 ad.AutoSize = true;
                 ad.Location = new Point(20, 76 + i * 62);
                 ogeler.Add(ad);
@@ -2281,6 +2292,15 @@ namespace SnipLingo
 
         // Arka plan (MTA) iş parçacığından çağrılmalıdır. OCR motorları her seferinde kurulur
         // (1 ms'den kısa sürer) ve iş bitince bırakılır; boşta bellekte bir şey tutulmaz.
+        // Çeviri kısayolunda yazıyı hangi motorla okuyacağımızı verir: seçili dil İngilizce ya da Türkçe ise
+        // ikisi birlikte kullanılır (Türkçe yazı da doğru okunsun); başka bir dil seçildiyse yalnızca o.
+        public static string CeviriOkumaDili(string ceviriDil)
+        {
+            string d = (ceviriDil ?? "").Trim().ToLowerInvariant();
+            if (d.Length == 0 || d == "en" || d.StartsWith("en-") || d == "tr" || d.StartsWith("tr-")) return "tr+en";
+            return d;
+        }
+
         public static string Oku(Bitmap resim, string dil, bool paragraf)
         {
             lock (kilit) { return OkuIc(resim, dil, paragraf); }
@@ -2389,8 +2409,13 @@ namespace SnipLingo
             ana = null; ingilizce = null;
             string d = (dil ?? "").Trim().ToLowerInvariant();
             bool otomatik = d.Length == 0 || d == "otomatik" || d == "auto";
-
-            if (!otomatik) ana = DildenMotor(d);
+            if (d == "tr+en")
+            {
+                // Çeviri için: yazı Türkçe de olabilir İngilizce de. Türkçe motor ana, İngilizce motor yardımcı.
+                ana = DildenMotor("tr");
+                otomatik = true;
+            }
+            else if (!otomatik) ana = DildenMotor(d);
             if (ana == null) ana = DildenMotor("");
             if (otomatik && ana != null &&
                 !ana.RecognizerLanguage.LanguageTag.ToLowerInvariant().StartsWith("en"))
@@ -2746,6 +2771,41 @@ namespace SnipLingo
         }
 
         // Yazıyı hedef dile çevirir. Hata olursa WebException (ağ) ya da başka bir istisna fırlatır.
+        private static readonly char[] TURKCEYE_OZGU = { 'ğ', 'Ğ', 'ı', 'İ', 'ş', 'Ş' };
+
+        private static bool AyniDil(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            return string.Equals(a.Split('-')[0], b.Split('-')[0], StringComparison.OrdinalIgnoreCase);
+        }
+
+        // İki yönlü çeviri: yazı hedef dilde değilse hedef dile (Türkçe), zaten hedef dildeyse ters dile
+        // (İngilizce) çevirir. cevrilenDil: çevirinin yapıldığı dil. ters boşsa tek yönlü çalışır.
+        public static string CevirIkiYonlu(string metin, string hedef, string ters, out string kaynakDil, out string cevrilenDil)
+        {
+            cevrilenDil = hedef;
+            if (string.IsNullOrEmpty(ters) || AyniDil(ters, hedef)) return Cevir(metin, hedef, out kaynakDil);
+
+            // Türkçeye özgü harf varsa yazı büyük olasılıkla Türkçedir: boşuna istek atmamak için önce ters dile çevrilir.
+            bool tersOnce = AyniDil(hedef, "tr") && metin.IndexOfAny(TURKCEYE_OZGU) >= 0;
+            string sonuc = Cevir(metin, tersOnce ? ters : hedef, out kaynakDil);
+            bool kaynakHedefDilde = AyniDil(kaynakDil, hedef);
+            string kaynak2;
+            if (tersOnce)
+            {
+                if (kaynakHedefDilde || string.IsNullOrEmpty(kaynakDil)) { cevrilenDil = ters; return sonuc; }
+                sonuc = Cevir(metin, hedef, out kaynak2); // tahmin tutmadı: yazı başka bir dildeymiş
+                if (!string.IsNullOrEmpty(kaynak2)) kaynakDil = kaynak2;
+                return sonuc;
+            }
+            if (kaynakHedefDilde)
+            {
+                sonuc = Cevir(metin, ters, out kaynak2);
+                cevrilenDil = ters;
+            }
+            return sonuc;
+        }
+
         public static string Cevir(string metin, string hedef, out string kaynakDil)
         {
             kaynakDil = null;
@@ -2878,7 +2938,7 @@ namespace SnipLingo
     // çalışan dosyanın yerine koyar. Yeni sürüm yayınlamak için: SURUM'u artır, release.ps1'i çalıştır.
     internal static class Guncelleme
     {
-        public const string SURUM = "1.0.2";
+        public const string SURUM = "1.0.3";
         private const string SON_SURUM = "https://api.github.com/repos/yucazer0/SnipLingo/releases/latest";
         private const string DOSYA = "SnipLingo.exe";            // sürümdeki dosyanın adı
         private const int SURE = 15000;                          // ms: sürüm sorgusu en çok bu kadar sürer
@@ -3223,7 +3283,8 @@ namespace SnipLingo
 
     // ayarlar.ini'de kutu=ustunde ise seçilen alanın tam üstüne oturup onu örter (yazı sığmazsa büyür);
     // kutu=altinda ise alanın hemen altında (sığmazsa üstünde) açılır. Esc, kutuya tıklama ya da başka bir yere
-    // tıklama kapatır; Ctrl+C çeviriyi panoya kopyalar; uzun yazıda fare tekerleği kaydırır.
+    // tıklama kapatır. Sağ alttaki Kopyala düğmesi (ya da Enter) çeviriyi panoya kopyalayıp kutuyu kapatır;
+    // Ctrl+C kutuyu kapatmadan kopyalar; uzun yazıda fare tekerleği kaydırır.
     internal sealed class SonucKutusu : Form
     {
         private const int WM_DPICHANGED = 0x02E0;
@@ -3236,6 +3297,9 @@ namespace SnipLingo
         private static readonly Color UYARI = Color.FromArgb(255, 196, 128);
         private static readonly Color SOLUK = Color.FromArgb(150, 152, 157);
         private static readonly Color CERCEVE = Color.FromArgb(60, 160, 255);
+        private static readonly Color DUGME_USTUNDE = Color.FromArgb(125, 192, 255); // fare düğmenin üstündeyken
+        private static readonly Color DUGME_TAMAM = Color.FromArgb(88, 201, 122);    // kopyalandıktan sonra
+        private static readonly Color DUGME_YAZI = Color.FromArgb(16, 18, 22);
 
         public readonly bool Bekliyor; // "Çevriliyor" kutusu mu
 
@@ -3250,9 +3314,14 @@ namespace SnipLingo
         private readonly int gorunen;   // yazı alanının ekranda görünen yüksekliği
         private readonly int altSerit;  // alttaki ipucu satırının yüksekliği (yoksa 0)
         private readonly bool yuvarlak;
+        private readonly int dugmeBoy;    // Kopyala düğmesinin yüksekliği (düğme yoksa 0)
+        private readonly int dugmeDolgu;  // düğme yazısının sağında ve solundaki boşluk
         private string ipucu;
         private int kaydirma;
         private bool kapandi;
+        private bool kopyalandi;
+        private bool dugmeUstunde;
+        private System.Windows.Forms.Timer kapanis; // düğmeyle kopyalandıktan az sonra kutuyu kapatır
 
         public SonucKutusu(string yazi, Rectangle secim, bool hataMi, bool bekliyor, string alt, bool ustunde)
         {
@@ -3269,9 +3338,11 @@ namespace SnipLingo
             yaziTipi = new Font("Segoe UI", (float)(15 * olcek), FontStyle.Regular, GraphicsUnit.Pixel);
             kucukTip = new Font("Segoe UI", (float)(12 * olcek), FontStyle.Regular, GraphicsUnit.Pixel);
             bool ipucuVar = !bekliyor && !hataMi;
-            altSerit = ipucuVar ? kucukTip.Height + (int)Math.Round(10 * olcek) : 0;
+            dugmeBoy = ipucuVar ? kucukTip.Height + (int)Math.Round(10 * olcek) : 0;
+            dugmeDolgu = (int)Math.Round(12 * olcek);
+            altSerit = ipucuVar ? dugmeBoy + (int)Math.Round(8 * olcek) : 0;
             int altBosluk = ipucuVar ? (int)Math.Round(10 * olcek) : dolgu;
-            ipucu = "Esc: kapat   ·   Ctrl+C: kopyala";
+            ipucu = "Esc: kapat   ·   Enter: kopyala";
 
             int genislik, yukseklik, x, y;
             if (ustunde)
@@ -3279,7 +3350,7 @@ namespace SnipLingo
                 // Kutu seçilen alanın tam üstüne oturur ve onu örter. Yazı alana sığmazsa kutu aşağı doğru,
                 // alan ipucu satırına dar gelirse sağa doğru büyür; ekrandan taşacaksa içeri kaydırılır.
                 int enGenis = Math.Max(60, alan.Width - 2 * dolgu);
-                int enAz = Math.Min(enGenis, (int)((ipucuVar ? 250 : 110) * olcek));
+                int enAz = Math.Min(enGenis, (int)((ipucuVar ? 280 : 110) * olcek));
                 int enYuksek = alan.Height - dolgu - altSerit - altBosluk;
                 icerikGenislik = Math.Max(enAz, Math.Min(enGenis, secim.Width - 2 * dolgu));
                 int boy = TextRenderer.MeasureText(metin, yaziTipi, new Size(icerikGenislik, int.MaxValue), BICIM).Height;
@@ -3305,7 +3376,7 @@ namespace SnipLingo
                 // Genişlik: yazı kısaysa kutu da dar olur; uzunsa okunaklı bir satır boyunda alt satıra sarılır.
                 int enCok = Math.Min(Math.Max(secim.Width, (int)(460 * olcek)), (int)(760 * olcek));
                 enCok = Math.Max(60, Math.Min(enCok, alan.Width - 2 * kenar) - 2 * dolgu);
-                int enAz = Math.Min(enCok, (int)((ipucuVar ? 250 : 110) * olcek));
+                int enAz = Math.Min(enCok, (int)((ipucuVar ? 280 : 110) * olcek));
                 Size dogal = TextRenderer.MeasureText(metin, yaziTipi, new Size(int.MaxValue, int.MaxValue), TEK_SATIR);
                 icerikGenislik = Math.Max(enAz, Math.Min(enCok, dogal.Width + 1));
                 icerikYukseklik = Math.Max(yaziTipi.Height,
@@ -3389,10 +3460,53 @@ namespace SnipLingo
             Kapan(); // başka bir yere tıklandı
         }
 
+        // Kopyala düğmesinin kutu içindeki yeri (sağ alt köşe).
+        private Rectangle DugmeYeri()
+        {
+            if (dugmeBoy == 0) return Rectangle.Empty;
+            int en = TextRenderer.MeasureText(kopyalandi ? "Kopyalandı" : "Kopyala", kucukTip, Size.Empty, TEK_SATIR).Width + 2 * dugmeDolgu;
+            return new Rectangle(dolgu + icerikGenislik - en, dolgu + gorunen + altSerit - dugmeBoy, en, dugmeBoy);
+        }
+
+        // Düğmeye tıklandı ya da Enter'a basıldı: çeviriyi kopyala, "Kopyalandı"yı kısa bir an göster, kutuyu kapat.
+        private void KopyalaVeKapan()
+        {
+            if (Bekliyor || hata || kapandi) return;
+            if (!Kopyala()) return;
+            if (kapanis == null)
+            {
+                kapanis = new System.Windows.Forms.Timer();
+                kapanis.Interval = 450;
+                kapanis.Tick += delegate { kapanis.Stop(); Kapan(); };
+            }
+            kapanis.Stop();
+            kapanis.Start();
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            Kapan();
+            if (e.Button == MouseButtons.Left && DugmeYeri().Contains(e.Location)) { KopyalaVeKapan(); return; }
+            Kapan(); // düğme dışında kutuya tıklamak kapatır
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool ustunde = DugmeYeri().Contains(e.Location);
+            if (ustunde == dugmeUstunde) return;
+            dugmeUstunde = ustunde;
+            Cursor = ustunde ? Cursors.Hand : Cursors.Default;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (!dugmeUstunde) return;
+            dugmeUstunde = false;
+            Cursor = Cursors.Default;
+            Invalidate();
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -3404,6 +3518,7 @@ namespace SnipLingo
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == Keys.Escape) { Kapan(); return true; }
+            if (keyData == Keys.Enter) { KopyalaVeKapan(); return true; }
             if (keyData == (Keys.Control | Keys.C))
             {
                 if (!Bekliyor && !hata) Kopyala();
@@ -3416,12 +3531,14 @@ namespace SnipLingo
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
-        private void Kopyala()
+        private bool Kopyala()
         {
+            bool oldu = false;
             try
             {
                 Clipboard.SetDataObject(metin.Replace("\n", "\r\n"), true, 10, 100);
-                ipucu = "Kopyalandı";
+                kopyalandi = true; // düğme "Kopyalandı" yazar
+                oldu = true;
             }
             catch (Exception ex)
             {
@@ -3429,6 +3546,7 @@ namespace SnipLingo
                 ipucu = "Kopyalanamadı";
             }
             Invalidate();
+            return oldu;
         }
 
         private void Kaydir(int fark)
@@ -3462,17 +3580,46 @@ namespace SnipLingo
 
             if (altSerit > 0)
             {
-                int y = dolgu + gorunen + altSerit - kucukTip.Height;
-                TextRenderer.DrawText(g, ipucu, kucukTip, new Point(dolgu, y), SOLUK, ZEMIN, TEK_SATIR);
-                if (altYazi != null)
+                // Sağ altta Kopyala düğmesi, solunda ipucu; araya sığıyorsa dil bilgisi (EN → TR).
+                Rectangle d = DugmeYeri();
+                Color dolguRengi = kopyalandi ? DUGME_TAMAM : (dugmeUstunde ? DUGME_USTUNDE : CERCEVE);
+                int r = Math.Max(2, d.Height / 3);
+                SmoothingMode eski = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath yol = new GraphicsPath())
+                using (SolidBrush f = new SolidBrush(dolguRengi))
                 {
-                    int ipucuEn = TextRenderer.MeasureText(ipucu, kucukTip, Size.Empty, TEK_SATIR).Width;
-                    int altEn = TextRenderer.MeasureText(altYazi, kucukTip, Size.Empty, TEK_SATIR).Width;
-                    if (ipucuEn + altEn + dolgu <= icerikGenislik) // sığıyorsa sağ alta dil bilgisini yaz (EN → TR)
-                        TextRenderer.DrawText(g, altYazi, kucukTip, new Point(dolgu + icerikGenislik - altEn, y), SOLUK, ZEMIN, TEK_SATIR);
+                    yol.AddArc(d.X, d.Y, r * 2, r * 2, 180, 90);
+                    yol.AddArc(d.Right - r * 2 - 1, d.Y, r * 2, r * 2, 270, 90);
+                    yol.AddArc(d.Right - r * 2 - 1, d.Bottom - r * 2 - 1, r * 2, r * 2, 0, 90);
+                    yol.AddArc(d.X, d.Bottom - r * 2 - 1, r * 2, r * 2, 90, 90);
+                    yol.CloseFigure();
+                    g.FillPath(f, yol);
+                }
+                g.SmoothingMode = eski;
+                TextRenderer.DrawText(g, kopyalandi ? "Kopyalandı" : "Kopyala", kucukTip, d, DUGME_YAZI, dolguRengi,
+                    TEK_SATIR | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+                int y = d.Top + (d.Height - kucukTip.Height) / 2;
+                int bos = icerikGenislik - d.Width - dolgu; // düğmenin solunda kalan yer
+                string sol = ipucu;
+                int solEn = TextRenderer.MeasureText(sol, kucukTip, Size.Empty, TEK_SATIR).Width;
+                if (solEn > bos)
+                {
+                    sol = "Esc: kapat";
+                    solEn = TextRenderer.MeasureText(sol, kucukTip, Size.Empty, TEK_SATIR).Width;
+                }
+                if (solEn <= bos)
+                {
+                    TextRenderer.DrawText(g, sol, kucukTip, new Point(dolgu, y), SOLUK, ZEMIN, TEK_SATIR);
+                    if (altYazi != null)
+                    {
+                        int altEn = TextRenderer.MeasureText(altYazi, kucukTip, Size.Empty, TEK_SATIR).Width;
+                        if (solEn + dolgu + altEn <= bos)
+                            TextRenderer.DrawText(g, altYazi, kucukTip, new Point(d.Left - dolgu - altEn, y), SOLUK, ZEMIN, TEK_SATIR);
+                    }
                 }
             }
-
             if (!yuvarlak)
             {
                 using (Pen p = new Pen(CERCEVE))
@@ -3488,6 +3635,7 @@ namespace SnipLingo
             {
                 yaziTipi.Dispose();
                 kucukTip.Dispose();
+                if (kapanis != null) kapanis.Dispose();
             }
             base.Dispose(disposing);
         }
