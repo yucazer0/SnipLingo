@@ -1,0 +1,4 @@
+# Derlenen dosya ve kisiye ozel dosyalar depoya girmez
+*.exe
+ayarlar.ini
+hata.log
