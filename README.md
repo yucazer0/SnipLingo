@@ -2,15 +2,17 @@
 
 Select an area of your screen and either copy the text inside it or see its Turkish translation. One small program, two hotkeys.
 
-*Türkçe açıklama aşağıda.*
+**[Sniply.exe indir · Download for Windows](https://github.com/yucazer0/SnipLingo/releases/latest/download/Sniply.exe)** · [Türkçe kullanım](#türkçe)
+
+İlk kez kullanıyorsan yukarıdaki bağlantıdan tek dosya indirmen yeterli. SnipLingo kullanıyorsan uygulamada **Güncelle** seçeneğine tıkla.
 
 ![Sniply settings](Sniply-preview.png)
 
 ## Download
 
-Get `Sniply.exe` from the [latest release](https://github.com/yucazer0/SnipLingo/releases/latest) and run it; there is nothing to install. The file is not code-signed, so Windows may show a "Windows protected your PC" warning the first time. Check the download source and release digest before running it.
+[Download Sniply.exe](https://github.com/yucazer0/SnipLingo/releases/latest/download/Sniply.exe) and open it. No installation required. The file is not code-signed, so Windows may show a "Windows protected your PC" warning the first time. Check the download source and release digest before running it.
 
-Already using SnipLingo? Choose **Güncelle** to upgrade in place. The release includes the same app under both filenames for compatibility. Download only one.
+Already using SnipLingo? Choose **Güncelle** to upgrade in place. The file may keep its old name after the update. GitHub lists an identical copy named `SnipLingo.exe` for older updaters. You only need one file.
 
 ## What it does
 
@@ -48,7 +50,7 @@ The program has a step-by-step guide for this ("Başka dil ekle" in the settings
 
 ## Requirements
 
-Windows 10 or 11 with .NET Framework 4.8 (both ship with it) and at least one OCR language installed.
+Windows 10 or 11 with .NET Framework 4.8 and at least one OCR language installed.
 
 ## Build
 
@@ -64,13 +66,13 @@ This produces `Sniply.exe` next to the script. Settings are stored in `ayarlar.i
 
 1. Raise `SURUM` in `src/Sniply.cs` (for example `1.0.0` to `1.0.1`).
 2. Commit and push.
-3. Run `release.ps1 -Not "what changed"`. It builds the exe, creates the GitHub release `v<SURUM>` and uploads `Sniply.exe` to it, using the GitHub sign-in that `git push` already saved on the PC.
+3. Run `release.ps1 -Not "what changed"`. It builds the exe, creates the GitHub release `v<SURUM>` and uploads the same build as `Sniply.exe` and `SnipLingo.exe`, using the GitHub sign-in that `git push` already saved on the PC.
 
 Running copies pick the new release up on their next check.
 
 ## Known limits
 
-- Very small technical strings can be misread: `0x` may come out as `Ox`, and backslashes in file paths may be read as `X` or dropped. Larger text is read correctly.
+- Very small technical strings can be misread: `0x` may come out as `Ox`, and backslashes in file paths may be read as `X` or dropped. Larger text generally improves recognition.
 - Selecting on a second monitor is implemented but has only been tested on the primary monitor.
 - Japanese and Chinese handling (joining characters without spaces) is implemented but has not been tested with those language packs installed.
 
@@ -96,7 +98,8 @@ Windows’a her girişinde Sniply’nin arka planda açılması için **Windows 
 
 ### İndirme ve güncelleme
 
-- Programı [son sürüm sayfasından](https://github.com/yucazer0/SnipLingo/releases/latest) indir: `Sniply.exe`. Kurulum yok, dosyayı açman yeter.
+- [Sniply.exe dosyasını indir](https://github.com/yucazer0/SnipLingo/releases/latest/download/Sniply.exe) ve aç. Kurulum gerekmez.
+- GitHub sürüm sayfasında gördüğün `SnipLingo.exe`, eski sürümlerin güncelleme bulabilmesi için aynı programın eski adla sunulan kopyasıdır. İkisini birden indirmene gerek yok. Uygulamadan güncellersen dosya adı `SnipLingo.exe` olarak kalabilir.
 - Dosya imzalı olmadığı için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir. Çalıştırmadan önce indirme kaynağını ve dosyanın SHA-256 değerini kontrol et.
 - Yeni sürüm çıkınca program bunu kendisi görür: simgenin köşesinde turuncu bir nokta belirir, bir bildirim çıkar, simgenin sağ tık menüsünde ve ayar penceresinin sol altında **Güncelle** seçeneği görünür. Bildirime tıklamak yalnızca ayar penceresini açar. **Güncelle**'yi seçince yeni sürümü indirir, doğrular, kendini yeniler ve yeniden başlar. Sen **Güncelle**'yi seçmeden hiçbir şey değişmez.
 - Ayar penceresinin sol altındaki **Sürüm** yazısına tıklarsan o an yeni sürüm var mı diye bakar.
