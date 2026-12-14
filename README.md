@@ -1,12 +1,16 @@
-# SnipLingo
+# Sniply
 
 Select an area of your screen and either copy the text inside it or see its Turkish translation. One small program, two hotkeys.
 
 *Türkçe açıklama aşağıda.*
 
+![Sniply settings](Sniply-preview.png)
+
 ## Download
 
-Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLingo/releases/latest) and run it; there is nothing to install. The file is not code-signed, so Windows may show a "Windows protected your PC" warning the first time: choose **More info**, then **Run anyway**.
+Get `Sniply.exe` from the [latest release](https://github.com/yucazer0/SnipLingo/releases/latest) and run it; there is nothing to install. The file is not code-signed, so Windows may show a "Windows protected your PC" warning the first time. Check the download source and release digest before running it.
+
+Already using SnipLingo? Choose **Güncelle** to upgrade in place. The release includes the same app under both filenames for compatibility. Download only one.
 
 ## What it does
 
@@ -22,25 +26,25 @@ Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLi
 - **Translating needs internet.** The text you select is sent to Google's translation endpoint (the unofficial one that needs no key). Do not select passwords or private text. Google may limit or close this endpoint at any time.
 - **Fast.** About 0.1 to 0.25 seconds from releasing the mouse to the result (measured on the author's PC). The first translation after starting the program can take around a second.
 - **Any hotkey.** Click a hotkey box, then press what you want: a key combination, a single key, or a mouse button (middle and side buttons alone; left and right click together with Ctrl, Alt or Shift).
-- **Updates itself.** SnipLingo asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists the tray icon gets an orange dot, Windows shows a notification, and a "Güncelle" (update) option appears in the tray menu and the settings window. Clicking the notification only opens the settings window. Choosing "Güncelle" downloads the new `SnipLingo.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated unless you choose "Güncelle". The check is a plain request to `api.github.com`; no text or settings are sent.
-- **Small.** One executable of about 80 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
-- **Start with Windows.** Check **Windows açılışında başlat** in settings and click **Başlat** once. SnipLingo will start in the tray when you sign in. Clear the box and click **Başlat** to turn it off. You can also toggle it from the tray menu. If you move the exe, open it there and click **Başlat** again.
+- **Updates itself.** Sniply asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists the tray icon gets an orange dot, Windows shows a notification, and a "Güncelle" (update) option appears in the tray menu and the settings window. Clicking the notification only opens the settings window. Choosing "Güncelle" downloads the new `Sniply.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated unless you choose "Güncelle". The check is a plain request to `api.github.com`; no text or settings are sent.
+- **Small.** One portable executable. OCR runs on demand. Both language engines share the same prepared image.
+- **Start with Windows.** Check **Windows açılışında başlat** in settings and click **Başlat** once. Sniply will start in the tray when you sign in. Clear the box and click **Başlat** to turn it off. You can also toggle it from the tray menu. If you move the exe, open it there and click **Başlat** again.
 - The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it, and `ters=` sets the language used when the selected text is already in the target language (English by default). `kutu=altinda` in the same file puts the translation box below the selection instead of on top of it.
 
 ## Reading other languages
 
-Windows reads each language with its own free OCR language pack. SnipLingo lists the installed ones under "Çevrilecek yazının dili" (language of the text to translate).
+Windows reads each language with its own free OCR language pack. Sniply lists the installed ones under "Okuma dili" (language of the text to translate).
 
 - Latin-script languages (German, French, Spanish) can be read with the English pack, with occasional mistakes on accented letters.
 - Other scripts (Russian, Japanese, Arabic and so on) need their own pack.
 
-To add a pack, run this in Windows PowerShell as administrator (replace `ja-JP` with your language), then restart SnipLingo:
+To add a pack, run this in Windows PowerShell as administrator (replace `ja-JP` with your language), then restart Sniply:
 
 ```powershell
 Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*ja-JP*' } | Add-WindowsCapability -Online
 ```
 
-The program has a step-by-step guide for this ("Başka dil ekle" in the settings window) that prepares the command for the language you pick. SnipLingo itself installs nothing.
+The program has a step-by-step guide for this ("Başka dil ekle" in the settings window) that prepares the command for the language you pick. Sniply itself installs nothing.
 
 ## Requirements
 
@@ -54,13 +58,13 @@ No SDK and no downloads: the script uses the C# compiler that is part of Windows
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This produces `SnipLingo.exe` next to the script. Settings are stored in `ayarlar.ini` beside the executable.
+This produces `Sniply.exe` next to the script. Settings are stored in `ayarlar.ini` beside the executable.
 
 ### Publishing an update
 
-1. Raise `SURUM` in `src/SnipLingo.cs` (for example `1.0.0` to `1.0.1`).
+1. Raise `SURUM` in `src/Sniply.cs` (for example `1.0.0` to `1.0.1`).
 2. Commit and push.
-3. Run `release.ps1 -Not "what changed"`. It builds the exe, creates the GitHub release `v<SURUM>` and uploads `SnipLingo.exe` to it, using the GitHub sign-in that `git push` already saved on the PC.
+3. Run `release.ps1 -Not "what changed"`. It builds the exe, creates the GitHub release `v<SURUM>` and uploads `Sniply.exe` to it, using the GitHub sign-in that `git push` already saved on the PC.
 
 Running copies pick the new release up on their next check.
 
@@ -76,20 +80,24 @@ Running copies pick the new release up on their next check.
 
 Ekranda bir alan seç; içindeki yazıyı ya kopyala ya da Türkçesini gör. Tek küçük program, iki kısayol.
 
+SnipLingo artık **Sniply**. Eski sürümde **Güncelle** seçeneğini kullanman yeterli. Yeni kurulum için sadece **Sniply.exe** dosyasını indir.
+
+![Çeviri kutusu](Sniply-box.png)
+
 ### Nasıl kullanılır
 
-1. `SnipLingo.exe` dosyasını aç.
-2. İki kutu var: **Yazıyı kopyala** ve **Türkçeye çevir**. Kutuya tıkla, sonra kullanmak istediğin tuşa bas (klavye tuşu, tuş kombinasyonu ya da fare tuşu).
+1. `Sniply.exe` dosyasını aç.
+2. İki kutu var: **Yazıyı kopyala** ve **Çevir**. Kutuya tıkla, sonra kullanmak istediğin tuşa bas (klavye tuşu, tuş kombinasyonu ya da fare tuşu).
 3. **Uygula**, sonra **Başlat**. Pencere kapanır, araç saatin yanındaki simge alanında bekler.
 4. Kopyalama kısayoluna basıp alanı seçersen yazı panoya kopyalanır; `Ctrl+V` ile yapıştır.
 5. Çeviri kısayoluna basıp alanı seçersen Türkçesi seçtiğin alanın tam üstünde, yabancı yazıyı örten bir kutuda çıkar; çeviri sığmazsa kutu büyür. Seçtiğin yazı Türkçeyse İngilizceye çevrilir. Kutudaki **Kopyala** düğmesi ya da `Enter` çeviriyi kopyalayıp kutuyu kapatır; `Ctrl+C` kapatmadan kopyalar; `Esc` ya da başka yere tıklama kapatır.
 
-Windows’a her girişinde SnipLingo’nun arka planda açılması için **Windows açılışında başlat** kutusunu işaretleyip bir kez **Başlat**’a bas. Kapatmak için işareti kaldırıp **Başlat**’a bas. Aynı ayarı saatin yanındaki simgeye sağ tıklayarak da değiştirebilirsin. Dosyayı taşırsan yeni konumundan açıp tekrar **Başlat**’a bas.
+Windows’a her girişinde Sniply’nin arka planda açılması için **Windows açılışında başlat** kutusunu işaretleyip bir kez **Başlat**’a bas. Kapatmak için işareti kaldırıp **Başlat**’a bas. Aynı ayarı saatin yanındaki simgeye sağ tıklayarak da değiştirebilirsin. Dosyayı taşırsan yeni konumundan açıp tekrar **Başlat**’a bas.
 
 ### İndirme ve güncelleme
 
-- Programı [son sürüm sayfasından](https://github.com/yucazer0/SnipLingo/releases/latest) indir: `SnipLingo.exe`. Kurulum yok, dosyayı açman yeter.
-- Dosya imzalı olmadığı için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir: **Ek bilgi**, sonra **Yine de çalıştır**.
+- Programı [son sürüm sayfasından](https://github.com/yucazer0/SnipLingo/releases/latest) indir: `Sniply.exe`. Kurulum yok, dosyayı açman yeter.
+- Dosya imzalı olmadığı için Windows ilk açılışta "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir. Çalıştırmadan önce indirme kaynağını ve dosyanın SHA-256 değerini kontrol et.
 - Yeni sürüm çıkınca program bunu kendisi görür: simgenin köşesinde turuncu bir nokta belirir, bir bildirim çıkar, simgenin sağ tık menüsünde ve ayar penceresinin sol altında **Güncelle** seçeneği görünür. Bildirime tıklamak yalnızca ayar penceresini açar. **Güncelle**'yi seçince yeni sürümü indirir, doğrular, kendini yeniler ve yeniden başlar. Sen **Güncelle**'yi seçmeden hiçbir şey değişmez.
 - Ayar penceresinin sol altındaki **Sürüm** yazısına tıklarsan o an yeni sürüm var mı diye bakar.
 
@@ -97,10 +105,10 @@ Windows’a her girişinde SnipLingo’nun arka planda açılması için **Windo
 
 - Kopyalama internetsiz çalışır. Çeviri için internet gerekir ve seçtiğin yazı Google'a gönderilir; şifre ya da özel yazı seçme.
 - Türkçe karakterleri (ç, ğ, ı, İ, ö, ş, ü) tanır.
-- Yaklaşık 80 KB'lık tek dosya; boşta yaklaşık 3 MB bellek kullanır.
+- Yazı tanıma yalnızca alan seçtiğinde çalışır. İki dil motoru aynı görüntüyü kullanır.
 
 ### Başka dildeki yazılar
 
 Windows her dili ayrı, ücretsiz bir yazı tanıma paketiyle okur. Almanca, Fransızca, İspanyolca gibi Latin harfli diller İngilizce paketiyle de okunur (aksanlı harflerde hata olabilir). Rusça, Japonca, Arapça gibi alfabeler için o dilin paketi gerekir.
 
-Ayar penceresindeki **Başka dil ekle** bağlantısı adım adım anlatır ve seçtiğin dil için komutu hazırlar. Kurulumu sen yaparsın; SnipLingo kendisi hiçbir şey kurmaz.
+Ayar penceresindeki **Başka dil ekle** bağlantısı adım adım anlatır ve seçtiğin dil için komutu hazırlar. Kurulumu sen yaparsın; Sniply kendisi hiçbir şey kurmaz.

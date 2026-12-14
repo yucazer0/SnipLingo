@@ -1,4 +1,4 @@
-// SnipLingo
+// Sniply
 // İki kısayol, tek program:
 //   Kopyala: kısayola bas -> ekranda bir alan seç -> o alandaki yazı sessizce panoya kopyalanır (internet gerekmez).
 //   Çevir:   kısayola bas -> alan seç -> yazı Türkçeye (Türkçeyse İngilizceye) çevrilip seçilen alanın tam üstünde bir kutuda gösterilir
@@ -29,12 +29,12 @@ using WSoftwareBitmap = Windows.Graphics.Imaging.SoftwareBitmap;
 using WPixelFormat = Windows.Graphics.Imaging.BitmapPixelFormat;
 using WAlphaMode = Windows.Graphics.Imaging.BitmapAlphaMode;
 
-[assembly: System.Reflection.AssemblyTitle("SnipLingo")]
-[assembly: System.Reflection.AssemblyProduct("SnipLingo")]
-[assembly: System.Reflection.AssemblyVersion(SnipLingo.Guncelleme.SURUM + ".0")]
-[assembly: System.Reflection.AssemblyFileVersion(SnipLingo.Guncelleme.SURUM + ".0")]
+[assembly: System.Reflection.AssemblyTitle("Sniply")]
+[assembly: System.Reflection.AssemblyProduct("Sniply")]
+[assembly: System.Reflection.AssemblyVersion(Sniply.Guncelleme.SURUM + ".0")]
+[assembly: System.Reflection.AssemblyFileVersion(Sniply.Guncelleme.SURUM + ".0")]
 
-namespace SnipLingo
+namespace Sniply
 {
     internal static class Program
     {
@@ -44,7 +44,7 @@ namespace SnipLingo
             // Arka plan çöp toplayıcısını kapat: fazladan iş parçacığı ve bellek harcamasın.
             System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.Batch;
 
-            // Sınama kipi: SnipLingo.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil] [ters dil]
+            // Sınama kipi: Sniply.exe --dosya resim.png cikti.txt [okuma dili] [hedef dil] [ters dil]
             if (args.Length >= 3 && args[0] == "--dosya")
             {
                 return DosyaKipi(args);
@@ -556,8 +556,8 @@ namespace SnipLingo
             try
             {
                 File.WriteAllText(DosyaYolu,
-                    "; SnipLingo ayarlari\r\n" +
-                    "; Kisayollari ve cevrilecek yazinin dilini buradan degil, SnipLingo.exe'yi acarak degistir.\r\n" +
+                    "; Sniply ayarlari\r\n" +
+                    "; Kisayollari ve cevrilecek yazinin dilini buradan degil, Sniply.exe'yi acarak degistir.\r\n" +
                     "; kisayol = yaziyi kopyalar, ceviri = yaziyi cevirir\r\n" +
                     "kisayol=" + Kisayol + "\r\n" +
                     "ceviri=" + Ceviri + "\r\n" +
@@ -635,7 +635,7 @@ namespace SnipLingo
         private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
         [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         // Verilen ekran bölgesinin bulunduğu monitörün ölçeği (1.0 = %100, 1.5 = %150).
         public static double EkranOlcegi(Rectangle r)
@@ -675,16 +675,32 @@ namespace SnipLingo
     // Boşta beklerken kullanılmayan belleği Windows'a geri verir.
     internal static class Bellek
     {
+        // Ardışık seçimler için tek seferlik bir boşta kalma süresi.
+        // Toplama ve sayfa bırakma ekran seçiminin kritik yolunda çalışmaz.
+        private static readonly System.Threading.Timer bekle =
+            new System.Threading.Timer(Temizle, null, Timeout.Infinite, Timeout.Infinite);
+        private static int sonTemizlik;
+        private static int calisiyor;
+
         public static void Bosalt()
         {
+            bekle.Change(4000, Timeout.Infinite);
+        }
+
+        private static void Temizle(object durum)
+        {
+            if (Interlocked.Exchange(ref calisiyor, 1) != 0) return;
             try
             {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                GC.Collect();
+                int simdi = Environment.TickCount;
+                if (sonTemizlik != 0 && unchecked((uint)(simdi - sonTemizlik)) < 15000 &&
+                    GC.GetTotalMemory(false) < 16 * 1024 * 1024) return;
+                sonTemizlik = simdi;
+                if (GC.GetTotalMemory(false) >= 2 * 1024 * 1024)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced);
                 Native.SetProcessWorkingSetSize(Native.GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1));
             }
-            catch { }
+            finally { Interlocked.Exchange(ref calisiyor, 0); }
         }
     }
 
@@ -698,7 +714,7 @@ namespace SnipLingo
         private const int WM_HOTKEY = 0x0312;
         private const int DENEME_ID = 9; // bir kısayol denenirken kullanılan geçici numara (asılları 1 ve 2)
         private const string ACILIS_ANAHTARI = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ACILIS_ADI = "SnipLingo";
+        private const string ACILIS_ADI = "SnipLingo"; // Eski kurulumlarla tek başlangıç kaydı paylaşılır.
 
         private readonly Ayarlar ayarlar;
         private readonly Icon ikon;
@@ -755,7 +771,7 @@ namespace SnipLingo
 
             if (guncellendi)
             {
-                string yazi = "SnipLingo güncellendi. Yeni sürüm: " + Guncelleme.SURUM;
+                string yazi = "Sniply güncellendi. Yeni sürüm: " + Guncelleme.SURUM;
                 if (ayarPenceresi != null) ayarPenceresi.BilgiYaz(yazi);
                 else if (tepsi != null) Bildir(yazi, false);
             }
@@ -867,7 +883,7 @@ namespace SnipLingo
         {
             if (tepsi == null) return;
             balonAyar = tiklaAyar;
-            tepsi.ShowBalloonTip(10000, "SnipLingo", yazi, ToolTipIcon.Info);
+            tepsi.ShowBalloonTip(10000, "Sniply", yazi, ToolTipIcon.Info);
         }
 
         private void Guncelle()
@@ -920,7 +936,7 @@ namespace SnipLingo
             guncelleniyor = false;
             SurumuYenile();
             Gunluk.Yaz(hata);
-            MessageBox.Show(Guncelleme.HataYazisi(hata), "SnipLingo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(Guncelleme.HataYazisi(hata), "Sniply", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         protected override void SetVisibleCore(bool value)
@@ -1000,8 +1016,8 @@ namespace SnipLingo
         private string TepsiYazisi()
         {
             string s = yeniSurum != null
-                ? "SnipLingo: yeni sürüm " + yeniSurum.Yazi + " hazır (sağ tık: Güncelle)"
-                : "SnipLingo (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
+                ? "Sniply: yeni sürüm " + yeniSurum.Yazi + " hazır (sağ tık: Güncelle)"
+                : "Sniply (kopyala: " + Kisayol.Goster(ayarlar.Kisayol) + ", çevir: " + Kisayol.Goster(ayarlar.Ceviri) + ")";
             return s.Length > 63 ? s.Substring(0, 63) : s; // Windows sınırı
         }
 
@@ -1131,7 +1147,7 @@ namespace SnipLingo
             string hata = Etkinlestir();
             if (hata != null)
             {
-                MessageBox.Show(hata, "SnipLingo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(hata, "Sniply", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             BeginInvoke(new MethodInvoker(Bellek.Bosalt));
         }
@@ -1204,7 +1220,7 @@ namespace SnipLingo
             bool secim = !AcilistaVar();
             if (!AcilisiKaydet(secim))
             {
-                MessageBox.Show("Windows başlangıç ayarı kaydedilemedi.", "SnipLingo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Windows başlangıç ayarı kaydedilemedi.", "Sniply", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (ayarPenceresi != null) ayarPenceresi.AcilisiGoster(secim);
@@ -1455,36 +1471,18 @@ namespace SnipLingo
         // nokta = true: sağ alt köşeye turuncu bir nokta koyar (yeni sürüm var işareti).
         private static Icon IkonUret(bool nokta)
         {
-            using (Bitmap b = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+            Icon asil = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if (!nokta) return asil;
+            using (asil)
+            using (Bitmap b = asil.ToBitmap())
             {
                 using (Graphics g = Graphics.FromImage(b))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
-                    g.Clear(Color.Transparent);
-                    using (GraphicsPath yol = new GraphicsPath())
-                    {
-                        int r = 7;
-                        Rectangle k = new Rectangle(1, 1, 30, 30);
-                        yol.AddArc(k.X, k.Y, r * 2, r * 2, 180, 90);
-                        yol.AddArc(k.Right - r * 2, k.Y, r * 2, r * 2, 270, 90);
-                        yol.AddArc(k.Right - r * 2, k.Bottom - r * 2, r * 2, r * 2, 0, 90);
-                        yol.AddArc(k.X, k.Bottom - r * 2, r * 2, r * 2, 90, 90);
-                        yol.CloseFigure();
-                        using (SolidBrush f = new SolidBrush(Color.FromArgb(0, 120, 215))) g.FillPath(f, yol);
-                    }
-                    using (Font yazi = new Font("Segoe UI", 21, FontStyle.Bold, GraphicsUnit.Pixel))
-                    using (StringFormat sf = new StringFormat())
-                    {
-                        sf.Alignment = StringAlignment.Center;
-                        sf.LineAlignment = StringAlignment.Center;
-                        g.DrawString("S", yazi, Brushes.White, new RectangleF(0, 1, 32, 32), sf);
-                    }
-                    if (nokta)
-                    {
-                        g.FillEllipse(Brushes.White, 15, 15, 17, 17);
-                        using (SolidBrush f = new SolidBrush(Color.FromArgb(255, 140, 0))) g.FillEllipse(f, 17, 17, 13, 13);
-                    }
+                    g.ScaleTransform(b.Width / 32f, b.Height / 32f);
+                    g.FillEllipse(Brushes.White, 16, 16, 16, 16);
+                    using (SolidBrush vurgu = new SolidBrush(Color.FromArgb(255, 137, 0)))
+                        g.FillEllipse(vurgu, 18, 18, 12, 12);
                 }
                 IntPtr h = b.GetHicon();
                 try { return (Icon)Icon.FromHandle(h).Clone(); }
@@ -1509,10 +1507,10 @@ namespace SnipLingo
         public TusDugmesi()
         {
             FlatStyle = FlatStyle.Flat;
-            BackColor = SystemColors.Window;
-            FlatAppearance.BorderColor = Color.FromArgb(150, 150, 150);
-            FlatAppearance.MouseOverBackColor = Color.FromArgb(240, 246, 252);
-            FlatAppearance.MouseDownBackColor = Color.FromArgb(229, 241, 251);
+            BackColor = Tema.Tus;
+            FlatAppearance.BorderColor = Color.FromArgb(89, 75, 92);
+            FlatAppearance.MouseOverBackColor = Color.FromArgb(74, 53, 71);
+            FlatAppearance.MouseDownBackColor = Color.FromArgb(95, 46, 42);
             UseMnemonic = false;
             Cursor = Cursors.Hand;
         }
@@ -1523,8 +1521,8 @@ namespace SnipLingo
         {
             if (dinliyor) return;
             dinliyor = true;
-            BackColor = Color.FromArgb(229, 241, 251);
-            FlatAppearance.BorderColor = Color.FromArgb(0, 120, 215);
+            BackColor = Color.FromArgb(95, 46, 42);
+            FlatAppearance.BorderColor = Color.FromArgb(255, 112, 74);
             if (DinlemeDegisti != null) DinlemeDegisti(true);
         }
 
@@ -1532,8 +1530,8 @@ namespace SnipLingo
         {
             if (!dinliyor) return;
             dinliyor = false;
-            BackColor = SystemColors.Window;
-            FlatAppearance.BorderColor = Color.FromArgb(150, 150, 150);
+            BackColor = Tema.Tus;
+            FlatAppearance.BorderColor = Color.FromArgb(89, 75, 92);
             if (DinlemeDegisti != null) DinlemeDegisti(false);
         }
 
@@ -1620,10 +1618,10 @@ namespace SnipLingo
 
     internal sealed class AyarPenceresi : Form
     {
-        private static readonly Color KIRMIZI = Color.FromArgb(196, 43, 28);
-        private static readonly Color YESIL = Color.FromArgb(16, 124, 16);
-        private static readonly Color TURUNCU = Color.FromArgb(157, 93, 0);
-        private static readonly Color GRI = Color.FromArgb(90, 90, 90);
+        private static readonly Color KIRMIZI = Color.FromArgb(255, 132, 123);
+        private static readonly Color YESIL = Color.FromArgb(116, 219, 176);
+        private static readonly Color TURUNCU = Color.FromArgb(255, 182, 110);
+        private static readonly Color GRI = Color.FromArgb(195, 184, 200);
         private const string DINLEME_YAZISI = "Şimdi tuşa bas...";
 
         private readonly AnaPencere ana;
@@ -1651,36 +1649,38 @@ namespace SnipLingo
             SuspendLayout();
             List<Control> ogeler = new List<Control>();
 
-            Label baslik = new Label();
-            baslik.Text = "SnipLingo";
-            baslik.Font = new Font("Segoe UI", 13F, FontStyle.Bold);
-            baslik.AutoSize = true;
-            baslik.Location = new Point(18, 14);
-            ogeler.Add(baslik);
-
-            Label aciklama = new Label();
-            aciklama.Text = "Kısayollar: önce kutuya tıkla, sonra kullanmak istediğin tuşa bas.";
-            aciklama.Location = new Point(20, 48);
-            aciklama.Size = new Size(380, 20);
-            ogeler.Add(aciklama);
+            Tema.Pencere(this);
+            PictureBox logo = new PictureBox();
+            logo.SizeMode = PictureBoxSizeMode.Zoom;
+            logo.Bounds = new Rectangle(24, 22, 48, 48);
+            logo.Image = simge.ToBitmap();
+            logo.Disposed += delegate { logo.Image.Dispose(); };
+            ogeler.Add(logo);
+            ogeler.Add(Tema.Etiket("Sniply", 84, 16, 19, true));
+            ogeler.Add(Tema.Etiket("Ekrandan kopyala ve çevir", 86, 51, 9, false));
+            ogeler.Add(Tema.Etiket("KISAYOLLAR", 24, 94, 9, true));
+            ogeler.Add(Tema.Etiket("Değiştirmek için tuşa tıkla.", 327, 95, 9, false));
 
             string hedef = ana.HedefDil;
             for (int i = 0; i < 2; i++)
             {
                 int no = i;
-                Label ad = new Label();
-                if (i == AnaPencere.KOPYALA) ad.Text = "Yazıyı kopyala";
-                else if (string.Equals(hedef, "tr", StringComparison.OrdinalIgnoreCase) && string.Equals(ana.TersDil, "en", StringComparison.OrdinalIgnoreCase))
-                    ad.Text = "Çevir (yabancı yazı → Türkçe, Türkçe yazı → İngilizce)";
-                else ad.Text = "Çevir (hedef dil: " + hedef + ", yazı o dildeyse: " + ana.TersDil + ")";
-                ad.AutoSize = true;
-                ad.Location = new Point(20, 76 + i * 62);
-                ogeler.Add(ad);
-
+                int y = 124 + 74 * i;
+                bool kopya = i == AnaPencere.KOPYALA;
+                string islem = kopya ? "Yazıyı kopyala" : "Çevir";
+                string bilgi = kopya ? "Seçilen metni panoya al" :
+                    (hedef == "tr" && ana.TersDil == "en" ? "Yabancı dil → TR   ·   TR → EN" :
+                    "Hedef " + hedef.ToUpperInvariant() + "   ·   Ters " + ana.TersDil.ToUpperInvariant());
+                Label satir = Tema.Etiket(islem, 75, y + 10, 10.5f, true);
+                Label detay = Tema.Etiket(bilgi, 76, y + 35, 9, false);
+                satir.BackColor = detay.BackColor = Tema.Kart;
+                ogeler.Add(satir);
+                ogeler.Add(detay);
                 TusDugmesi k = new TusDugmesi();
-                k.Font = new Font("Segoe UI", 12F);
-                k.Location = new Point(20, 95 + i * 62);
-                k.Size = new Size(380, 34);
+                k.AccessibleName = islem;
+                k.Font = new Font("Segoe UI Semibold", 10F);
+                k.Location = new Point(279, y + 12);
+                k.Size = new Size(189, 40);
                 k.TabIndex = i;
                 k.DinlemeDegisti += delegate(bool basladi) { DinlemeDegisti(no, basladi); };
                 k.Onizleme += delegate(Keys mods) { OnizlemeGoster(no, mods); };
@@ -1690,15 +1690,15 @@ namespace SnipLingo
             }
 
             Label dilAdi = new Label();
-            dilAdi.Text = "Çevrilecek yazının dili:";
+            dilAdi.Text = "Okuma dili";
             dilAdi.AutoSize = true;
-            dilAdi.Location = new Point(20, 207);
+            dilAdi.Location = new Point(25, 298);
             ogeler.Add(dilAdi);
 
-            dilKutusu = new ComboBox();
+            dilKutusu = new DilListesi();
             dilKutusu.DropDownStyle = ComboBoxStyle.DropDownList;
-            dilKutusu.Location = new Point(158, 203);
-            dilKutusu.Size = new Size(150, 23);
+            dilKutusu.Location = new Point(130, 294);
+            dilKutusu.Size = new Size(224, 25);
             dilKutusu.TabIndex = 2;
             dilKutusu.SelectedIndexChanged += delegate
             {
@@ -1711,55 +1711,55 @@ namespace SnipLingo
             LinkLabel rehber = new LinkLabel();
             rehber.Text = "Başka dil ekle";
             rehber.AutoSize = true;
-            rehber.Location = new Point(316, 207);
+            rehber.Location = new Point(377, 298);
             rehber.TabIndex = 3;
             rehber.LinkClicked += delegate { RehberiAc(); };
             ogeler.Add(rehber);
 
             acilisKutusu = new CheckBox();
             acilisKutusu.Text = "Windows açılışında başlat";
-            acilisKutusu.Location = new Point(20, 234);
+            acilisKutusu.Location = new Point(28, 343);
             acilisKutusu.AutoSize = true;
             acilisKutusu.TabIndex = 4;
             acilisKutusu.Checked = AnaPencere.AcilistaVar();
             ogeler.Add(acilisKutusu);
 
             durum = new Label();
-            durum.Location = new Point(20, 264);
-            durum.Size = new Size(380, 58);
+            durum.Location = new Point(26, 383);
+            durum.Size = new Size(456, 48);
             ogeler.Add(durum);
 
             surumBagi = new LinkLabel();
-            surumBagi.Location = new Point(20, 330);
-            surumBagi.Size = new Size(190, 30);
+            surumBagi.Location = new Point(26, 452);
+            surumBagi.Size = new Size(212, 39);
             surumBagi.TextAlign = ContentAlignment.MiddleLeft;
             surumBagi.TabIndex = 7;
             surumBagi.LinkClicked += delegate { ana.SurumTiklandi(); };
             ogeler.Add(surumBagi);
 
-            uygulaDugmesi = new Button();
+            uygulaDugmesi = new AyarDugmesi();
             uygulaDugmesi.Text = "Uygula";
-            uygulaDugmesi.Location = new Point(216, 330);
-            uygulaDugmesi.Size = new Size(88, 30);
+            uygulaDugmesi.Location = new Point(252, 452);
+            uygulaDugmesi.Size = new Size(104, 39);
             uygulaDugmesi.TabIndex = 5;
             uygulaDugmesi.Click += delegate { Uygula(); };
             ogeler.Add(uygulaDugmesi);
 
             baslatDugmesi = new Button();
             baslatDugmesi.Text = "Başlat";
-            baslatDugmesi.Location = new Point(312, 330);
-            baslatDugmesi.Size = new Size(88, 30);
+            baslatDugmesi.Location = new Point(364, 452);
+            baslatDugmesi.Size = new Size(104, 39);
             baslatDugmesi.TabIndex = 6;
             baslatDugmesi.Click += delegate { BaslatTiklandi(); };
             ogeler.Add(baslatDugmesi);
 
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(420, 374);
+            ClientSize = new Size(506, 514);
             Font = new Font("Segoe UI", 9F);
-            foreach (Control c in ogeler) Controls.Add(c);
+            foreach (Control c in ogeler) { Tema.Bicim(c, c.Text == "Başlat"); Controls.Add(c); }
 
-            Text = "SnipLingo";
+            Text = "Sniply";
             Icon = ikon;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -1791,12 +1791,19 @@ namespace SnipLingo
             SurumuYaz();
         }
 
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Tema.SatirlariCiz(e.Graphics, ClientSize.Width / 506f);
+        }
+
         // ---- sürüm / güncelleme satırı (sol alt)
 
         public void SurumuYaz()
         {
             string yazi = ana.SurumSatiri();
             surumBagi.Text = yazi;
+            surumBagi.LinkColor = yazi.Contains("Güncelle") ? Tema.Vurgu : GRI;
             // "…" ile biten yazılar bir işin sürdüğünü gösterir; o sırada tıklanamaz.
             bool suruyor = yazi.EndsWith("...", StringComparison.Ordinal);
             surumBagi.LinkArea = suruyor ? new LinkArea(0, 0) : new LinkArea(0, yazi.Length);
@@ -1881,8 +1888,7 @@ namespace SnipLingo
             if (secilen[0] == null || secilen[1] == null)
                 DurumYaz("Seçilmemiş kısayol var. Kutuya tıkla, sonra bir tuşa bas.", GRI);
             else if (!Degisti())
-                DurumYaz("Kopyalama: " + Kisayol.Goster(secilen[0]) + "   Çeviri: " + Kisayol.Goster(secilen[1]) +
-                         ". Değiştirmek için kutuya tıkla; değiştirmeyeceksen Başlat'a bas.", GRI);
+                DurumYaz("Kopyalama çevrimdışı çalışır. Çeviri için seçtiğin metin Google’a gönderilir.", GRI);
             else
                 DurumYaz("Değişiklik var. Kaydetmek için Uygula'ya bas.", GRI);
         }
@@ -2024,7 +2030,7 @@ namespace SnipLingo
 
             Label giris = new Label();
             giris.Text =
-                "SnipLingo yazıyı Windows'un kendi yazı tanıma motoruyla okur. Windows her dil için ayrı, ücretsiz bir paket kullanır. " +
+                "Sniply yazıyı Windows'un kendi yazı tanıma motoruyla okur. Windows her dil için ayrı, ücretsiz bir paket kullanır. " +
                 "Bir dilin paketi kurulu değilse o dildeki yazı doğru okunamaz; çevirisi de yanlış çıkar.\r\n\r\n" +
                 "Latin harfli diller (Almanca, Fransızca, İspanyolca gibi) İngilizce paketiyle de okunur ama aksanlı harflerde hata olabilir. " +
                 "Rusça, Japonca, Arapça gibi farklı alfabeler için o dilin paketi şarttır.";
@@ -2051,7 +2057,7 @@ namespace SnipLingo
             adim1.Location = new Point(20, 211);
             ogeler.Add(adim1);
 
-            dilKutusu = new ComboBox();
+            dilKutusu = new DilListesi();
             dilKutusu.DropDownStyle = ComboBoxStyle.DropDownList;
             dilKutusu.Location = new Point(196, 207);
             dilKutusu.Size = new Size(200, 23);
@@ -2089,7 +2095,7 @@ namespace SnipLingo
                 "3. Başlat düğmesine sağ tıkla; \"Terminal (Yönetici)\" ya da \"Windows PowerShell (Yönetici)\" seç.\r\n" +
                 "4. Açılan pencereye Ctrl+V ile yapıştır, Enter'a bas. Bitince \"Online : True\" yazar " +
                 "(internet gerekir, yaklaşık bir dakika sürer).\r\n" +
-                "5. SnipLingo'i kapatıp yeniden aç. Yeni dil \"Çevrilecek yazının dili\" listesinde görünür; oradan seç.\r\n\r\n" +
+                "5. Sniply’yi kapatıp yeniden aç. Yeni dil \"Okuma dili\" listesinde görünür; oradan seç.\r\n\r\n" +
                 "Not: Windows Ayarlar > Zaman ve dil > Dil ve bölge bölümünden dili eklemek de çoğu zaman bu paketi kurar. " +
                 "Dil listede görünmezse yukarıdaki komutu kullan.";
             adimlar.Location = new Point(20, 344);
@@ -2120,9 +2126,10 @@ namespace SnipLingo
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(540, 546);
             Font = new Font("Segoe UI", 9F);
-            foreach (Control c in ogeler) Controls.Add(c);
+            foreach (Control c in ogeler) { Tema.Bicim(c, c.Text == "Başlat"); Controls.Add(c); }
 
-            Text = "SnipLingo - dil ekleme rehberi";
+            Tema.Pencere(this);
+            Text = "Sniply - dil ekleme rehberi";
             Icon = ikon;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -2172,7 +2179,7 @@ namespace SnipLingo
         private readonly Bitmap asil;
         private readonly Rectangle sanal;
         private readonly SolidBrush karartma = new SolidBrush(Color.FromArgb(105, 0, 0, 0));
-        private readonly Pen cerceve = new Pen(Color.FromArgb(60, 160, 255), 1f);
+        private readonly Pen cerceve = new Pen(Color.FromArgb(255, 103, 64), 1f);
         private Point bas;
         private Point son;
         private bool surukleniyor;
@@ -2272,6 +2279,7 @@ namespace SnipLingo
             Rectangle eski = SuankiSecim();
             son = e.Location;
             Rectangle yeni = SuankiSecim();
+            if (eski == yeni) return;
             Rectangle kirli = Rectangle.Union(eski, yeni);
             kirli.Inflate(2, 2);
             Invalidate(kirli);
@@ -2352,7 +2360,7 @@ namespace SnipLingo
 
             // 1. geçiş: olduğu gibi oku ve harflerin ne kadar büyük olduğunu ölç.
             double olcek = OlcekSinirla(resim, 1.0, enBuyuk);
-            Bitmap hazir = Hazirla(resim, olcek);
+            WSoftwareBitmap hazir = OkumaResmi(resim, olcek);
             try
             {
                 OcrResult sonuc = Tani(ana, hazir);
@@ -2372,15 +2380,20 @@ namespace SnipLingo
                 }
                 if (Math.Abs(yeni - olcek) / olcek > 0.15)
                 {
-                    Bitmap hazir2 = Hazirla(resim, yeni);
-                    OcrResult ikinci = Tani(ana, hazir2);
-                    if (KelimeSayisi(ikinci) * 10 >= KelimeSayisi(sonuc) * 7 && KelimeSayisi(ikinci) > 0)
+                    WSoftwareBitmap hazir2 = OkumaResmi(resim, yeni);
+                    try
                     {
-                        hazir.Dispose();
-                        hazir = hazir2;
-                        sonuc = ikinci;
+                        OcrResult ikinci = Tani(ana, hazir2);
+                        int sayi = KelimeSayisi(ikinci);
+                        if (sayi > 0 && sayi * 10 >= KelimeSayisi(sonuc) * 7)
+                        {
+                            WSoftwareBitmap eski = hazir;
+                            hazir = hazir2;
+                            hazir2 = eski;
+                            sonuc = ikinci;
+                        }
                     }
-                    else hazir2.Dispose();
+                    finally { hazir2.Dispose(); }
                 }
 
                 // Otomatik kipte teknik satırlar (adres, kod, dosya yolu) için İngilizce motora da sor.
@@ -2513,25 +2526,37 @@ namespace SnipLingo
             return b;
         }
 
-        private static OcrResult Tani(OcrEngine motor, Bitmap b)
+        // İki dil motoru aynı piksel tamponunu okuyabilir. Ara GDI görüntüsünü hemen bırak.
+        private static WSoftwareBitmap OkumaResmi(Bitmap kaynak, double olcek)
         {
-            // Pikselleri (BGRA, satır başına genişlik*4 bayt) doğrudan OCR'a ver.
-            int g = b.Width, y = b.Height;
-            byte[] veri = new byte[g * 4 * y];
-            BitmapData bd = b.LockBits(new Rectangle(0, 0, g, y), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try { Marshal.Copy(bd.Scan0, veri, 0, veri.Length); }
-            finally { b.UnlockBits(bd); }
-
-            IBuffer tampon;
+            using (Bitmap b = Hazirla(kaynak, olcek))
             using (DataWriter yazici = new DataWriter())
             {
-                yazici.WriteBytes(veri);
-                tampon = yazici.DetachBuffer();
+                int g = b.Width, y = b.Height;
+                BitmapData bd = b.LockBits(new Rectangle(0, 0, g, y), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    // Tam ekran seçiminde ikinci bir büyük yönetilen dizi oluşturmadan aktar.
+                    int kalan = checked(g * y * 4);
+                    byte[] parca = new byte[Math.Min(kalan, 81920)];
+                    IntPtr adres = bd.Scan0;
+                    while (kalan > 0)
+                    {
+                        if (kalan < parca.Length) parca = new byte[kalan];
+                        Marshal.Copy(adres, parca, 0, parca.Length);
+                        yazici.WriteBytes(parca);
+                        adres = IntPtr.Add(adres, parca.Length);
+                        kalan -= parca.Length;
+                    }
+                }
+                finally { b.UnlockBits(bd); }
+                return WSoftwareBitmap.CreateCopyFromBuffer(yazici.DetachBuffer(), WPixelFormat.Bgra8, g, y, WAlphaMode.Premultiplied);
             }
-            using (WSoftwareBitmap sb = WSoftwareBitmap.CreateCopyFromBuffer(tampon, WPixelFormat.Bgra8, g, y, WAlphaMode.Premultiplied))
-            {
-                return Bekle(motor.RecognizeAsync(sb));
-            }
+        }
+
+        private static OcrResult Tani(OcrEngine motor, WSoftwareBitmap resim)
+        {
+            return Bekle(motor.RecognizeAsync(resim));
         }
 
         // İşlem bitene kadar işlemci harcamadan bekler.
@@ -2539,9 +2564,14 @@ namespace SnipLingo
         {
             if (islem.Status == Windows.Foundation.AsyncStatus.Started)
             {
-                ManualResetEvent bitti = new ManualResetEvent(false);
-                islem.Completed = delegate(Windows.Foundation.IAsyncOperation<T> i, Windows.Foundation.AsyncStatus d) { bitti.Set(); };
-                if (!bitti.WaitOne(60000)) throw new TimeoutException("Yazı tanıma zamanında bitmedi.");
+                using (ManualResetEvent bitti = new ManualResetEvent(false))
+                {
+                    islem.Completed = delegate(Windows.Foundation.IAsyncOperation<T> i, Windows.Foundation.AsyncStatus d)
+                    {
+                        try { bitti.Set(); } catch (ObjectDisposedException) { }
+                    };
+                    if (!bitti.WaitOne(60000)) throw new TimeoutException("Yazı tanıma zamanında bitmedi.");
+                }
             }
             if (islem.Status != Windows.Foundation.AsyncStatus.Completed)
             {
@@ -2966,13 +2996,13 @@ namespace SnipLingo
 
     // ------------------------------------------------------------------ Güncelleme
 
-    // GitHub'daki son sürüme bakar; daha yenisi varsa SnipLingo.exe dosyasını indirir, doğrular ve
+    // GitHub'daki son sürüme bakar; daha yenisi varsa Sniply.exe dosyasını indirir, doğrular ve
     // çalışan dosyanın yerine koyar. Yeni sürüm yayınlamak için: SURUM'u artır, release.ps1'i çalıştır.
     internal static class Guncelleme
     {
-        public const string SURUM = "1.0.4";
+        public const string SURUM = "1.1.0";
         private const string SON_SURUM = "https://api.github.com/repos/yucazer0/SnipLingo/releases/latest";
-        private const string DOSYA = "SnipLingo.exe";            // sürümdeki dosyanın adı
+        private const string DOSYA = "Sniply.exe";            // sürümdeki dosyanın adı
         private const int SURE = 15000;                          // ms: sürüm sorgusu en çok bu kadar sürer
         private const int INDIRME_SURESI = 120000;               // ms: indirme en çok bu kadar sürer
         private const long EN_BUYUK = 50L * 1024 * 1024;         // bundan büyük dosya indirilmez
@@ -2991,7 +3021,7 @@ namespace SnipLingo
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             HttpWebRequest istek = (HttpWebRequest)WebRequest.Create(adres);
             istek.Method = "GET";
-            istek.UserAgent = "SnipLingo/" + SURUM;
+            istek.UserAgent = "Sniply/" + SURUM;
             istek.Accept = kabul;
             istek.Timeout = SURE;
             istek.ReadWriteTimeout = SURE;
@@ -3201,7 +3231,7 @@ namespace SnipLingo
             if (ex is UnauthorizedAccessException || ex is IOException)
             {
                 return "Güncelleme kurulamadı: programın bulunduğu klasöre yazılamıyor.\n\n" +
-                       "SnipLingo.exe dosyasını Masaüstü gibi bir klasöre taşıyıp yeniden dene.";
+                       "Sniply.exe dosyasını Masaüstü gibi bir klasöre taşıyıp yeniden dene.";
             }
             return "Güncelleme yapılamadı: " + ex.Message;
         }
@@ -3324,12 +3354,12 @@ namespace SnipLingo
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping;
         private const TextFormatFlags TEK_SATIR = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
 
-        private static readonly Color ZEMIN = Color.FromArgb(32, 33, 36);
+        private static readonly Color ZEMIN = Color.FromArgb(29, 24, 33);
         private static readonly Color YAZI = Color.FromArgb(238, 238, 238);
         private static readonly Color UYARI = Color.FromArgb(255, 196, 128);
         private static readonly Color SOLUK = Color.FromArgb(150, 152, 157);
-        private static readonly Color CERCEVE = Color.FromArgb(60, 160, 255);
-        private static readonly Color DUGME_USTUNDE = Color.FromArgb(125, 192, 255); // fare düğmenin üstündeyken
+        private static readonly Color CERCEVE = Color.FromArgb(255, 103, 64);
+        private static readonly Color DUGME_USTUNDE = Color.FromArgb(255, 145, 104); // fare düğmenin üstündeyken
         private static readonly Color DUGME_TAMAM = Color.FromArgb(88, 201, 122);    // kopyalandıktan sonra
         private static readonly Color DUGME_YAZI = Color.FromArgb(16, 18, 22);
 
@@ -3439,7 +3469,7 @@ namespace SnipLingo
             TopMost = true;
             KeyPreview = true;
             BackColor = ZEMIN;
-            Text = "SnipLingo";
+            Text = "Sniply";
             AccessibleName = metin; // ekran okuyucular çeviriyi okuyabilsin
             Bounds = new Rectangle(x, y, genislik, yukseklik);
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
