@@ -1077,10 +1077,15 @@ namespace SnipLingo
         // ---- başlatma / ayar penceresi
 
         // Kısayolu etkinleştirir ve simge alanına yerleşir. Sorun yoksa null döner.
-        public string Baslat()
+        public string Baslat(bool? acilis = null)
         {
             string hata = Etkinlestir();
             if (hata != null) return hata;
+            if (acilis.HasValue && !AcilisiKaydet(acilis.Value))
+            {
+                Devredisi();
+                return "Windows başlangıç ayarı kaydedilemedi. İzinleri kontrol edip yeniden dene.";
+            }
             if (tepsi == null) TepsiKur();
             basladi = true;
             return null;
@@ -1164,29 +1169,45 @@ namespace SnipLingo
             TepsiyiYenile();
         }
 
-        private static bool AcilistaVar()
+        public static bool AcilistaVar()
         {
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(ACILIS_ANAHTARI))
-                {
                     return k != null && k.GetValue(ACILIS_ADI) != null;
-                }
             }
-            catch { return false; }
+            catch (Exception ex) { Gunluk.Yaz(ex); return false; }
+        }
+
+        private static bool AcilisiKaydet(bool etkinlestir)
+        {
+            try
+            {
+                string komut = "\"" + Application.ExecutablePath + "\" --sessiz";
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(ACILIS_ANAHTARI))
+                {
+                    object kayit = k == null ? null : k.GetValue(ACILIS_ADI);
+                    if (etkinlestir ? komut.Equals(kayit) : kayit == null) return true;
+                }
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(ACILIS_ANAHTARI))
+                {
+                    if (etkinlestir) k.SetValue(ACILIS_ADI, komut);
+                    else k.DeleteValue(ACILIS_ADI, false);
+                }
+                return true;
+            }
+            catch (Exception ex) { Gunluk.Yaz(ex); return false; }
         }
 
         private void AcilisDegistir(object sender, EventArgs e)
         {
-            try
+            bool secim = !AcilistaVar();
+            if (!AcilisiKaydet(secim))
             {
-                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(ACILIS_ANAHTARI))
-                {
-                    if (k.GetValue(ACILIS_ADI) != null) k.DeleteValue(ACILIS_ADI, false);
-                    else k.SetValue(ACILIS_ADI, "\"" + Application.ExecutablePath + "\" --sessiz");
-                }
+                MessageBox.Show("Windows başlangıç ayarı kaydedilemedi.", "SnipLingo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
-            catch (Exception ex) { Gunluk.Yaz(ex); }
+            if (ayarPenceresi != null) ayarPenceresi.AcilisiGoster(secim);
         }
 
         private void Kapat()
@@ -1612,6 +1633,9 @@ namespace SnipLingo
         private readonly Label durum;
         private readonly Button uygulaDugmesi;
         private readonly Button baslatDugmesi;
+        private readonly CheckBox acilisKutusu;
+
+        public void AcilisiGoster(bool secim) { acilisKutusu.Checked = secim; }
         private readonly LinkLabel surumBagi;
 
         private readonly string[] uygulanan = new string[2]; // kayıtlı kısayollar (ayarlar.ini biçiminde); geçersizse null
@@ -1692,38 +1716,46 @@ namespace SnipLingo
             rehber.LinkClicked += delegate { RehberiAc(); };
             ogeler.Add(rehber);
 
+            acilisKutusu = new CheckBox();
+            acilisKutusu.Text = "Windows açılışında başlat";
+            acilisKutusu.Location = new Point(20, 234);
+            acilisKutusu.AutoSize = true;
+            acilisKutusu.TabIndex = 4;
+            acilisKutusu.Checked = AnaPencere.AcilistaVar();
+            ogeler.Add(acilisKutusu);
+
             durum = new Label();
-            durum.Location = new Point(20, 236);
+            durum.Location = new Point(20, 264);
             durum.Size = new Size(380, 58);
             ogeler.Add(durum);
 
             surumBagi = new LinkLabel();
-            surumBagi.Location = new Point(20, 302);
+            surumBagi.Location = new Point(20, 330);
             surumBagi.Size = new Size(190, 30);
             surumBagi.TextAlign = ContentAlignment.MiddleLeft;
-            surumBagi.TabIndex = 6;
+            surumBagi.TabIndex = 7;
             surumBagi.LinkClicked += delegate { ana.SurumTiklandi(); };
             ogeler.Add(surumBagi);
 
             uygulaDugmesi = new Button();
             uygulaDugmesi.Text = "Uygula";
-            uygulaDugmesi.Location = new Point(216, 302);
+            uygulaDugmesi.Location = new Point(216, 330);
             uygulaDugmesi.Size = new Size(88, 30);
-            uygulaDugmesi.TabIndex = 4;
+            uygulaDugmesi.TabIndex = 5;
             uygulaDugmesi.Click += delegate { Uygula(); };
             ogeler.Add(uygulaDugmesi);
 
             baslatDugmesi = new Button();
             baslatDugmesi.Text = "Başlat";
-            baslatDugmesi.Location = new Point(312, 302);
+            baslatDugmesi.Location = new Point(312, 330);
             baslatDugmesi.Size = new Size(88, 30);
-            baslatDugmesi.TabIndex = 5;
+            baslatDugmesi.TabIndex = 6;
             baslatDugmesi.Click += delegate { BaslatTiklandi(); };
             ogeler.Add(baslatDugmesi);
 
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(420, 346);
+            ClientSize = new Size(420, 374);
             Font = new Font("Segoe UI", 9F);
             foreach (Control c in ogeler) Controls.Add(c);
 
@@ -1938,7 +1970,7 @@ namespace SnipLingo
             }
             if (Degisti() && !Uygula()) return; // değişiklik varsa önce kaydet
 
-            string hata = ana.Baslat();
+            string hata = ana.Baslat(acilisKutusu.Checked);
             if (hata != null)
             {
                 DurumYaz(hata, KIRMIZI);
@@ -2938,7 +2970,7 @@ namespace SnipLingo
     // çalışan dosyanın yerine koyar. Yeni sürüm yayınlamak için: SURUM'u artır, release.ps1'i çalıştır.
     internal static class Guncelleme
     {
-        public const string SURUM = "1.0.3";
+        public const string SURUM = "1.0.4";
         private const string SON_SURUM = "https://api.github.com/repos/yucazer0/SnipLingo/releases/latest";
         private const string DOSYA = "SnipLingo.exe";            // sürümdeki dosyanın adı
         private const int SURE = 15000;                          // ms: sürüm sorgusu en çok bu kadar sürer

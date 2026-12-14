@@ -24,7 +24,7 @@ Get `SnipLingo.exe` from the [latest release](https://github.com/yucazer0/SnipLi
 - **Any hotkey.** Click a hotkey box, then press what you want: a key combination, a single key, or a mouse button (middle and side buttons alone; left and right click together with Ctrl, Alt or Shift).
 - **Updates itself.** SnipLingo asks GitHub for the latest release when it starts and every six hours after that. When a newer one exists the tray icon gets an orange dot, Windows shows a notification, and a "Güncelle" (update) option appears in the tray menu and the settings window. Clicking the notification only opens the settings window. Choosing "Güncelle" downloads the new `SnipLingo.exe`, checks its size and SHA-256 against what GitHub reports, swaps the file and restarts. Nothing is updated unless you choose "Güncelle". The check is a plain request to `api.github.com`; no text or settings are sent.
 - **Small.** One executable of about 80 KB. While waiting in the tray it holds about 3 MB of memory and uses no CPU (measured on the author's PC).
-- **Tray icon.** Right click it for settings, start with Windows, and exit.
+- **Start with Windows.** Check **Windows açılışında başlat** in settings and click **Başlat** once. SnipLingo will start in the tray when you sign in. Clear the box and click **Başlat** to turn it off. You can also toggle it from the tray menu. If you move the exe, open it there and click **Başlat** again.
 - The interface is in Turkish. The translation target is Turkish; `hedef=` in `ayarlar.ini` changes it, and `ters=` sets the language used when the selected text is already in the target language (English by default). `kutu=altinda` in the same file puts the translation box below the selection instead of on top of it.
 
 ## Reading other languages
@@ -84,7 +84,7 @@ Ekranda bir alan seç; içindeki yazıyı ya kopyala ya da Türkçesini gör. Te
 4. Kopyalama kısayoluna basıp alanı seçersen yazı panoya kopyalanır; `Ctrl+V` ile yapıştır.
 5. Çeviri kısayoluna basıp alanı seçersen Türkçesi seçtiğin alanın tam üstünde, yabancı yazıyı örten bir kutuda çıkar; çeviri sığmazsa kutu büyür. Seçtiğin yazı Türkçeyse İngilizceye çevrilir. Kutudaki **Kopyala** düğmesi ya da `Enter` çeviriyi kopyalayıp kutuyu kapatır; `Ctrl+C` kapatmadan kopyalar; `Esc` ya da başka yere tıklama kapatır.
 
-Simgeye sağ tıklayınca Ayarlar, Windows açılışında başlat ve Kapat seçenekleri çıkar. Araç çalışırken exe'yi yeniden açarsan ayar penceresi gelir.
+Windows’a her girişinde SnipLingo’nun arka planda açılması için **Windows açılışında başlat** kutusunu işaretleyip bir kez **Başlat**’a bas. Kapatmak için işareti kaldırıp **Başlat**’a bas. Aynı ayarı saatin yanındaki simgeye sağ tıklayarak da değiştirebilirsin. Dosyayı taşırsan yeni konumundan açıp tekrar **Başlat**’a bas.
 
 ### İndirme ve güncelleme
 
